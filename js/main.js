@@ -181,8 +181,47 @@ function vStart() {
   </div>`}
   ${installHinweis()}
   <div class="box"><b>Design</b><div style="margin-top:8px">${designWahl(gemerktesDesign())}</div></div>
-  <p class="fusszeile"><a href="/statistik">Statistik</a> · <button class="linkknopf" data-a="einrNeu">Einrichtung</button></p>
+  ${vUpdate()}
+  <p class="fusszeile"><a href="/statistik">Statistik</a> · <button class="linkknopf" data-a="einrNeu">Einrichtung</button>${U.update?.erlaubt ? ` · <button class="linkknopf" data-a="updateSuchen">${U.updateSucht ? 'Suche …' : 'Nach Updates suchen'}</button>` : ''}${i?.version ? `<br><span class="mute small">Version ${esc(i.version)}</span>` : ''}</p>
   ${ticker()}`;
+}
+
+function vUpdate() {
+  const u = U.update;
+  if (U.updateLaeuft) return `<div class="box update"><b><span class="dreher" aria-hidden="true"></span> Update wird installiert</b>
+    <p class="mute small">${esc(U.updateText || 'Lade die neue Version. Zeitstrahl startet danach neu und die Seite lädt von allein.')}</p></div>`;
+  if (!u?.erlaubt) return '';
+  if (!u.neu) return U.updateGeprueft ? `<p class="mute small zentriert">${u.fehler ? esc(u.fehler) : 'Du hast die neueste Version.'}</p>` : '';
+  const notizen = (u.notizen || '').trim().split('\n').filter(Boolean).slice(0, 6);
+  return `<div class="box update"><b>Neue Version ${esc(u.neu)}</b> <span class="mute small">du hast ${esc(u.aktuell)}</span>
+    ${notizen.length ? `<ul class="small">${notizen.map((z) => `<li>${esc(z.replace(/^[-*]\s*/, ''))}</li>`).join('')}</ul>` : ''}
+    ${u.moeglich ? `<button class="pri full" data-a="updaten">Jetzt aktualisieren</button><p class="mute small">Deine Decks, Einstellungen und Statistiken bleiben erhalten.</p>`
+      : `<p class="mute small">${esc(u.fehler || 'Selbst aktualisieren geht hier nicht.')} Lade das neue Setup von GitHub und installier es einfach drüber.</p>`}</div>`;
+}
+
+async function updateLaden(neu) {
+  if (neu) { U.updateSucht = true; render(); }
+  try { U.update = await api('/api/update' + (neu ? '?neu=1' : '')); } catch { /* nur Komfort */ }
+  if (neu) { U.updateSucht = false; U.updateGeprueft = true; }
+  if (ansicht === 'setup' && U.schritt === 'start') render();
+}
+
+async function updaten() {
+  const alt = U.ich?.version;
+  U.updateLaeuft = true; U.updateText = ''; U.fehler = ''; render();
+  try {
+    await api('/api/update', { method: 'POST', headers: { 'X-Zeitstrahl': 'update' } });
+  } catch (e) {
+    U.updateLaeuft = false; U.fehler = e.message; render(); return;
+  }
+  U.updateText = 'Installiert. Zeitstrahl startet neu …'; render();
+  for (let n = 0; n < 60; n++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    try { const v = await api('/api/version'); if (v.version !== alt) { location.reload(); return; } } catch { /* startet noch */ }
+  }
+  U.updateLaeuft = false;
+  U.fehler = 'Zeitstrahl ist nach dem Update nicht wieder gestartet. Starte es über das Desktop-Symbol neu.';
+  render();
 }
 
 // ---------- Geführte Einrichtung ----------
@@ -490,6 +529,7 @@ function render() {
 let ersterBesuchGeprueft = false;
 async function ichLaden() {
   try { U.ich = await api('/api/ich'); } catch (e) { U.fehler = e.message; }
+  if (U.update === undefined && ansicht === 'setup') { U.update = null; updateLaden(false); }
   // Frisch installiert und direkt am Server-Rechner: gleich in den Assistenten
   if (!ersterBesuchGeprueft && U.ich) {
     ersterBesuchGeprueft = true;
@@ -689,6 +729,8 @@ app.addEventListener('click', async (e) => {
       if (modus() === 'connect' && U.geraete == null) geraeteLaden();
       render(); return;
     case 'ohneSpotify': W.ohneSpotify = true; W.schritt = 'fertig'; sichernEinr(); U.fehler = ''; render(); return;
+    case 'updaten': updaten(); return;
+    case 'updateSuchen': updateLaden(true); return;
     case 'einrNeu': W.schritt = 'hallo'; W.ohneSpotify = false; sichernEinr(); gehe('einrichtung'); return;
     case 'einrFertig': W.fertig = true; W.schritt = 'fertig'; sichernEinr(); gehe(b.dataset.k); return;
     case 'cidNeu':

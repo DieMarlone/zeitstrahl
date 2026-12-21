@@ -28,6 +28,7 @@ type Config struct {
 	WebDir          string `toml:"web_dir"`
 	MBKontakt       string `toml:"musicbrainz_kontakt"`
 	StatistikTage   int    `toml:"statistik_tage"`
+	UpdateQuelle    string `toml:"update_quelle"`
 
 	PasswortErzeugt bool `toml:"-"`
 }
@@ -46,6 +47,7 @@ var felder = []struct{ flag, env, hilfe string }{
 	{"web-dir", "WEB_DIR", "Web-Dateien von der Platte statt aus der Binary (Entwicklung)"},
 	{"musicbrainz-kontakt", "MUSICBRAINZ_KONTAKT", "Kontakt (URL/Mail) im User-Agent für MusicBrainz"},
 	{"statistik-tage", "STATISTIK_TAGE", "Statistiken nach so vielen Tagen löschen (0 = nie)"},
+	{"update-quelle", "UPDATE_QUELLE", "Adresse der Release-Info (GitHub-API), \"aus\" schaltet die Update-Suche ab"},
 }
 
 func feld(c *Config, flagName string) reflect.Value {
@@ -98,7 +100,7 @@ func BinaryOrdner() string {
 
 func Laden(args []string) (*Config, error) {
 	ordner := BinaryOrdner()
-	c := &Config{Modus: "portable", Port: 8080, Daten: filepath.Join(ordner, "zeitstrahl-daten"), StatistikTage: 0}
+	c := &Config{Modus: "portable", Port: 8080, Daten: filepath.Join(ordner, "zeitstrahl-daten"), StatistikTage: 0, UpdateQuelle: StandardUpdateQuelle}
 
 	datei := filepath.Join(ordner, "zeitstrahl.toml")
 	if _, err := os.Stat(datei); err == nil {
@@ -146,5 +148,7 @@ func Laden(args []string) (*Config, error) {
 	}
 	return c, nil
 }
+
+const StandardUpdateQuelle = "https://api.github.com/repos/DieMarlone/zeitstrahl/releases/latest"
 
 func (c *Config) Portable() bool { return c.Modus == "portable" }

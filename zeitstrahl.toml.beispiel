@@ -22,3 +22,6 @@ port = 8080
 
 # Statistik nach so vielen Tagen löschen, 0 = nie
 # statistik_tage = 0
+
+# Woher Updates kommen. "aus" schaltet die Update-Suche ab.
+# update_quelle = "https://api.github.com/repos/DieMarlone/zeitstrahl/releases/latest"

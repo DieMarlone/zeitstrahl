@@ -31,12 +31,12 @@ export const icoVorn = '<svg width="18" height="18" viewBox="0 0 20 20" aria-hid
 
 export const karte = (s) => `<div class="c"><div class="yr" style="background:${farbe(s.y)}">${s.y}</div><div><b>${esc(s.t)}</b><span>${esc(s.a)}</span></div></div>`;
 
-export async function api(pfad, { method = 'GET', body } = {}) {
+export async function api(pfad, { method = 'GET', body, headers = {} } = {}) {
   let res;
   try {
     res = await fetch(pfad, {
       method, credentials: 'same-origin',
-      headers: body ? { 'Content-Type': 'application/json' } : {},
+      headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
       body: body ? JSON.stringify(body) : undefined
     });
   } catch {

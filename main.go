@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"context"
 	"embed"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -24,12 +25,14 @@ import (
 	"time"
 
 	"zeitstrahl/internal/config"
+	"zeitstrahl/internal/installation"
 	"zeitstrahl/internal/modell"
 	"zeitstrahl/internal/musik"
 	"zeitstrahl/internal/raum"
 	"zeitstrahl/internal/server"
 	"zeitstrahl/internal/spotify"
 	"zeitstrahl/internal/store"
+	"zeitstrahl/internal/update"
 )
 
 var version = "dev"
@@ -46,9 +49,22 @@ func main() {
 		case "hilfe", "help", "-h", "--help":
 			hilfe()
 			return
+		case "installieren":
+			installieren()
+			return
+		case "deinstallieren":
+			deinstallieren()
+			return
 		}
+	} else if installation.IstSetup() {
+		installieren()
+		return
 	}
-	if err := starten(); err != nil {
+	err := starten()
+	if errors.Is(err, errNeustart) {
+		err = neuStarten(exePfad)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "\nFehler:", err)
 		warten()
 		os.Exit(1)
@@ -72,6 +88,9 @@ Aufruf: zeitstrahl [Optionen]
   --kein-browser            keinen Browser öffnen
   --statistik-tage N        Statistik nach N Tagen löschen (0 = nie)
 
+  zeitstrahl installieren    für diesen Benutzer installieren, mit Desktop-Symbol
+  zeitstrahl deinstallieren  wieder entfernen
+
 Alles geht auch über zeitstrahl.toml neben der Datei oder Umgebungsvariablen ZEITSTRAHL_*.`)
 }
 
@@ -82,6 +101,11 @@ func warten() {
 		bufio.NewReader(os.Stdin).ReadString('\n')
 	}
 }
+
+var (
+	errNeustart = errors.New("Neustart nach Update")
+	exePfad     string
+)
 
 func starten() error {
 	cfg, err := config.Laden(os.Args[1:])
@@ -142,6 +166,29 @@ func starten() error {
 	md.OffeneEinreihen()
 	st.Aufraeumen(cfg.StatistikTage)
 
+	ud := update.Neu(cfg.UpdateQuelle, version)
+	ud.Aufraeumen()
+	neustart := make(chan struct{}, 1)
+	srv.UpdateSetzen(ud, func() {
+		select {
+		case neustart <- struct{}{}:
+		default:
+		}
+	})
+	exePfad, _ = os.Executable()
+	if p, err := filepath.EvalSymlinks(exePfad); err == nil {
+		exePfad = p
+	}
+
+	nachUpdate := os.Getenv("ZEITSTRAHL_NEUSTART") == "1"
+	if cfg.Portable() && !nachUpdate && laeuftSchon(cfg.Port) {
+		url := "http://127.0.0.1:" + strconv.Itoa(cfg.Port)
+		fmt.Println("\n  Zeitstrahl läuft schon: " + url + "\n  Ich öffne nur den Browser.")
+		browserOeffnen(url)
+		time.Sleep(3 * time.Second)
+		return nil
+	}
+
 	ln, port, err := lauschen(cfg)
 	if err != nil {
 		return err
@@ -150,7 +197,7 @@ func starten() error {
 		ErrorLog: log.New(io.Discard, "", 0)}
 
 	banner(cfg, port, srv)
-	if cfg.Portable() && !cfg.KeinBrowser {
+	if cfg.Portable() && !cfg.KeinBrowser && !nachUpdate {
 		browserOeffnen("http://127.0.0.1:" + strconv.Itoa(port))
 	}
 
@@ -166,17 +213,121 @@ func starten() error {
 	go func() { fertig <- hs.Serve(ln) }()
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	var ergebnis error
 	select {
 	case err := <-fertig:
 		return err
 	case <-sig:
+		log.Println("Beende …")
+	case <-neustart:
+		log.Println("Starte die neue Version …")
+		ergebnis = errNeustart
 	}
-	log.Println("Beende …")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	hs.Shutdown(ctx)
 	rm.AllesSpeichern()
-	return nil
+	return ergebnis
+}
+
+// laeuftSchon: antwortet auf dem Port schon ein Zeitstrahl? Dann nicht noch einen auf dem nächsten Port starten.
+func laeuftSchon(port int) bool {
+	c := &http.Client{Timeout: 800 * time.Millisecond}
+	res, err := c.Get("http://127.0.0.1:" + strconv.Itoa(port) + "/api/version")
+	if err != nil {
+		return false
+	}
+	defer res.Body.Close()
+	var v struct{ Name string }
+	return res.StatusCode == 200 && json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&v) == nil && v.Name == "zeitstrahl"
+}
+
+func jaNein(frage string, standard bool) bool {
+	// ohne Terminal (z. B. Skript) nichts tun, was nicht ausdrücklich verlangt ist
+	if fi, err := os.Stdin.Stat(); err != nil || fi.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	if standard {
+		fmt.Print(frage + " [J/n] ")
+	} else {
+		fmt.Print(frage + " [j/N] ")
+	}
+	z, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && z == "" {
+		fmt.Println()
+		return false
+	}
+	z = strings.ToLower(strings.TrimSpace(z))
+	if z == "" {
+		return standard
+	}
+	return z == "j" || z == "ja" || z == "y" || z == "yes"
+}
+
+func installieren() {
+	fmt.Printf("\n  ZEITSTRAHL %s wird installiert …\n\n", version)
+	icon, err := eingebettet.ReadFile("css/icon-512.png")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "  Fehler:", err)
+		warten()
+		os.Exit(1)
+	}
+	e, err := installation.Installieren(icon, version)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "  Fehler:", err)
+		warten()
+		os.Exit(1)
+	}
+	haken := func(ok bool) string {
+		if ok {
+			return "angelegt"
+		}
+		return "nicht angelegt"
+	}
+	fmt.Printf("  Programm:        %s\n", e.Exe)
+	fmt.Printf("  Desktop-Symbol:  %s\n", haken(e.Desktop))
+	if runtime.GOOS == "windows" {
+		fmt.Printf("  Startmenü:       %s\n", haken(e.Menue))
+	} else {
+		fmt.Printf("  Anwendungsmenü:  %s\n", haken(e.Menue))
+	}
+	for _, h := range e.Hinweise {
+		fmt.Println("  " + h)
+	}
+	fmt.Println("\n  Fertig. Ab jetzt startest du Zeitstrahl über das Symbol „Zeitstrahl“.")
+	fmt.Print("  Updates gibt es auf der Startseite, deine Daten bleiben dabei erhalten.\n\n")
+	if !jaNein("  Jetzt starten?", true) {
+		return
+	}
+	if err := installiertStarten(e.Exe); err != nil {
+		fmt.Fprintln(os.Stderr, "  Starten ging nicht:", err)
+		warten()
+	}
+}
+
+func deinstallieren() {
+	ordner, err := installation.Ordner()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Fehler:", err)
+		warten()
+		os.Exit(1)
+	}
+	fmt.Printf("\n  Zeitstrahl aus %s entfernen.\n\n", ordner)
+	if !jaNein("  Wirklich deinstallieren?", false) {
+		return
+	}
+	daten := jaNein("  Auch Decks, Einstellungen und Statistiken löschen?", false)
+	if err := installation.Deinstallieren(daten); err != nil {
+		fmt.Fprintln(os.Stderr, "  Fehler:", err)
+		warten()
+		os.Exit(1)
+	}
+	if daten {
+		fmt.Println("\n  Zeitstrahl ist entfernt.")
+	} else {
+		fmt.Println("\n  Zeitstrahl ist entfernt. Deine Daten liegen weiter in " + filepath.Join(ordner, "zeitstrahl-daten"))
+	}
+	warten()
 }
 
 // lauschen: im portable-Modus bei belegtem Port den nächsten freien nehmen

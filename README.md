@@ -2,14 +2,35 @@
 
 Musik-Partyspiel: Song hören, Jahr schätzen, in den Zeitstrahl einsortieren. Eine Datei, die den Server mit allem Nötigen enthält.
 
-## Starten
+## Installieren
+
+| System | Datei | So geht's |
+|---|---|---|
+| Windows | `Zeitstrahl-Setup-windows-amd64.exe` | Doppelklick. SmartScreen warnt, weil die Datei nicht signiert ist: „Weitere Informationen“ → „Trotzdem ausführen“. |
+| Linux | `Zeitstrahl-Setup-linux-amd64` | `chmod +x Zeitstrahl-Setup-linux-amd64 && ./Zeitstrahl-Setup-linux-amd64` |
+
+Installiert wird nur für den eigenen Benutzer, ohne Admin-Rechte:
+
+- Windows: `%LOCALAPPDATA%\Programs\Zeitstrahl`, Symbol auf dem Desktop und im Startmenü, Eintrag unter „Apps“ zum Deinstallieren
+- Linux: `~/.local/share/zeitstrahl`, Symbol auf dem Desktop und im Anwendungsmenü, `zeitstrahl` in `~/.local/bin`
+
+Das Symbol startet den Server in einem Konsolenfenster (Adressen, QR-Code, Strg+C beendet) und öffnet den Browser. Läuft Zeitstrahl schon, öffnet ein zweiter Klick nur den Browser. Die Daten liegen in `zeitstrahl-daten/` im Installationsordner.
+
+Deinstallieren: Windows über „Apps“, Linux mit `zeitstrahl deinstallieren`. Die Daten bleiben, außer du sagst beim Deinstallieren, dass sie weg sollen.
+
+Ohne Installation geht es weiter wie bisher: `zeitstrahl-linux-amd64` bzw. `zeitstrahl-windows-amd64.exe` direkt starten, Daten landen dann neben der Datei.
+
+## Updates
+
+Die Startseite zeigt am Server-Rechner an, wenn es eine neue Version gibt („Jetzt aktualisieren“). Zeitstrahl lädt sie aus den GitHub-Releases, prüft die SHA256-Summe, tauscht sich selbst aus und startet neu. Decks, Einstellungen und Statistiken bleiben. Während ein Spiel läuft, geht kein Update.
+
+Die Quelle steht in `update_quelle` (`zeitstrahl.toml`) bzw. `--update-quelle`. `aus` schaltet die Suche ab. Mitspieler am Handy sehen davon nichts.
+
+Neue Version veröffentlichen (braucht `gh`):
 
 ```
-./zeitstrahl-linux-amd64          # Linux
-zeitstrahl-windows-amd64.exe      # Windows: Doppelklick
+make veroeffentlichen VERSION=2026.12.24 NOTIZEN="- Neu: Teams-Modus"
 ```
-
-Die Konsole zeigt die Adressen und einen QR-Code fürs Handy. Daten landen in `zeitstrahl-daten/` neben der Datei. Umziehen heißt: den Ordner mitkopieren.
 
 ## Spielmodi
 
@@ -50,7 +71,8 @@ Online hinter Nginx: `deploy/nginx.conf` und `deploy/zeitstrahl.service`, dazu `
 ```
 make test       # go vet, go test, node --test
 make run        # Server mit Web-Dateien von der Platte
-make release    # Binaries für Linux (amd64/arm64), Windows, macOS nach dist/
+make release    # Binaries und Setups für Linux (amd64/arm64), Windows, macOS nach dist/
+make veroeffentlichen VERSION=… NOTIZEN=…   # GitHub-Release, daraus kommen die Updates
 ```
 
 Go ≥ 1.22, Node ≥ 18 nur für die JS-Tests.

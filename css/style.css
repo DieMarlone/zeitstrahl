@@ -348,3 +348,9 @@ h1.dran{font-size:clamp(34px,10vw,48px);margin-top:10px;color:var(--acc)}
 @keyframes streifen{to{background-position:20px 0}}
 .dreher{flex:none;width:14px;height:14px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:spin .8s linear infinite;display:inline-block}
 @media(prefers-reduced-motion:reduce){.balken.laeuft i,.dreher{animation:none}}
+
+/* Update */
+.zentriert{text-align:center}
+.box.update{border-color:var(--acc);box-shadow:0 0 0 2px color-mix(in srgb,var(--acc) 35%,transparent)}
+.box.update ul{margin:8px 0 12px;padding-left:20px}
+.box.update .dreher{vertical-align:-3px;margin-right:6px}

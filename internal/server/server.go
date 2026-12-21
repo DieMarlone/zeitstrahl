@@ -21,6 +21,7 @@ import (
 	"zeitstrahl/internal/raum"
 	"zeitstrahl/internal/spotify"
 	"zeitstrahl/internal/store"
+	"zeitstrahl/internal/update"
 )
 
 const sitzungsCookie = "zs"
@@ -38,6 +39,8 @@ type Server struct {
 
 	beitritt *begrenzer
 	login    *begrenzer
+	update   *update.Dienst
+	neustart func()
 }
 
 func Neu(cfg *config.Config, st *store.Store, sp *spotify.Client, m *musik.Dienst, rm *raum.Manager, web fs.FS, version string) *Server {
@@ -62,6 +65,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok\n") })
 
 	mux.HandleFunc("GET /api/ich", s.ich)
+	mux.HandleFunc("GET /api/version", s.versionAntwort)
+	mux.HandleFunc("GET /api/update", s.updateInfo)
+	mux.HandleFunc("POST /api/update", s.updateInstallieren)
 	mux.HandleFunc("POST /api/login", s.passwortLogin)
 	mux.HandleFunc("POST /api/abmelden", s.abmelden)
 	mux.HandleFunc("POST /api/einrichtung", s.einrichtung)
