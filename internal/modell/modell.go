@@ -8,6 +8,7 @@ type Song struct {
 	Y      *int   `json:"y"`
 	SY     *int   `json:"sy,omitempty"`
 	MBY    *int   `json:"mby,omitempty"`
+	PQ     string `json:"pq,omitempty"` // woher MBY stammt: "" = MusicBrainz, "itunes"
 	Genau  string `json:"genau,omitempty"`
 	ISRC   string `json:"isrc,omitempty"`
 	Status string `json:"status,omitempty"` // "" = ungeprüft, ok, unsicher, unbekannt, manuell

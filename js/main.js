@@ -4,7 +4,7 @@ import * as sp from './spotify.js';
 import * as pl from './player.js';
 import * as D from './decks.js';
 import { KLASSIKER } from './songs.js';
-import { esc, lesen, schreiben, farbe, vinyl, icoPlay, icoPause, icoVorn, api, GRAFIK, installHinweis } from './ui.js';
+import { esc, lesen, schreiben, farbe, vinyl, icoPlay, icoPause, icoVorn, api, GRAFIK, installHinweis, designSetzen, designWahl, gemerktesDesign } from './ui.js';
 
 const SPIEL_KEY = 'zeitstrahl-spiel';
 const SETUP_KEY = 'zeitstrahl-setup';
@@ -23,6 +23,11 @@ const U = {
   raeume: [], schritt: 'start', laeuft: false, spielFehler: '', nichtGefunden: false, picking: null,
   sicher: null, endeSicher: false, busy: false
 };
+
+// Geführte Einrichtung beim ersten Start
+const EINR_KEY = 'zeitstrahl-einrichtung';
+const W = Object.assign({ fertig: false, ohneSpotify: false, schritt: 'hallo' }, lesen(EINR_KEY) || {});
+const sichernEinr = () => schreiben(EINR_KEY, W);
 
 const sichernSetup = () => schreiben(SETUP_KEY, E);
 const sichernSpiel = () => schreiben(SPIEL_KEY, S);
@@ -94,6 +99,18 @@ function vSpotify() {
   <p class="mute small">Damit das Intro nicht alles verrät.</p></div>`;
 }
 
+// Fortschritt der Jahresprüfung: bewegter Balken, Restzeit, bei Überlastung ein Countdown
+function pruefAnzeige(fs) {
+  if (!fs?.laeuft) return fs?.fehler ? `<p class="fehler small">${esc(fs.fehler)}</p>` : '';
+  const g = Math.max(fs.gesamt, 1);
+  const rest = Math.max(0, fs.gesamt - fs.fertig);
+  const dauer = rest > 60 ? `noch etwa ${Math.ceil(rest * 1.3 / 60)} Min.` : rest ? 'gleich fertig' : '';
+  const text = fs.warteSek ? `MusicBrainz ist gerade überlastet. Nächster Versuch in ${fs.warteSek} s, es geht von allein weiter.`
+    : fs.gesamt ? `Song ${Math.min(fs.fertig + 1, fs.gesamt)} von ${fs.gesamt}${dauer ? ' · ' + dauer : ''}` : 'Startet …';
+  return `<div class="pruefung ${fs.warteSek ? 'wartet' : ''}" role="status"><div class="balken laeuft"><i style="width:${Math.max(4, Math.round(fs.fertig / g * 100))}%"></i></div>
+  <p class="small">${fs.warteSek ? '' : '<span class="dreher" aria-hidden="true"></span>'}${esc(text)}</p></div>`;
+}
+
 function deckZeile(d) {
   const fs = d.fortschritt;
   return `<label class="deck"><input type="checkbox" data-f="deck" data-id="${esc(d.id)}" ${E.decks.includes(d.id) ? 'checked' : ''}>
@@ -125,16 +142,134 @@ window.addEventListener('popstate', (e) => {
 const meldungen = () => `${U.fehler ? `<p class="fehler">${esc(U.fehler)}</p>` : ''}${U.info ? `<p><b>${esc(U.info)}</b></p>` : ''}`;
 const zurueck = (ziel) => `<button class="zurueckknopf" data-a="schritt" data-k="${ziel}" aria-label="Zurück">‹ Zurück</button>`;
 
+const JAHRE = [1957, 1964, 1969, 1977, 1982, 1985, 1991, 1994, 1999, 2003, 2008, 2012, 2016, 2021, 2024];
+const titelWelle = (t) => [...t].map((z, i) => `<span style="--i:${i}">${esc(z)}</span>`).join('');
+
+function vHeld() {
+  const schweber = [[1977, 6, 18], [1985, 78, 8], [1999, 86, 62], [2012, 2, 70], [1964, 40, 2]]
+    .map(([y, x, top], i) => `<span class="schweber" style="left:${x}%;top:${top}%;--d:${i * 0.7}s;background:${farbe(y)}">${y}</span>`).join('');
+  return `<section class="held" aria-label="Zeitstrahl">
+    <div class="held-buehne" aria-hidden="true">${schweber}<div class="rec held-rec">${vinyl}</div>
+      <div class="eq">${'<i></i>'.repeat(7)}</div></div>
+    <h1 class="held-titel" aria-label="Zeitstrahl">${titelWelle('Zeitstrahl')}</h1>
+    <p class="held-text">Song hören, Jahr schätzen, richtig einsortieren.</p>
+  </section>`;
+}
+
+const ticker = () => `<div class="ticker" aria-hidden="true"><div>${[...JAHRE, ...JAHRE].map((y) => `<span style="background:${farbe(y)}">${y}</span>`).join('')}</div></div>`;
+
+function vLaufend(l) {
+  return `<div class="box laufend"><div class="puls" aria-hidden="true"></div><b>Gerade läuft ein Spiel</b>
+  <p class="mute small">Raum <b class="codechip klein">${esc(l.code)}</b> · ${esc(ART_NAME[l.modus] || '')}${l.phase === 'lobby' ? ' · wartet auf Spieler' : ''}</p>
+  <div class="karten zwei">
+    <a class="wahl" href="/j?c=${esc(l.code)}">${GRAFIK.handy}<b>Mitspielen</b><span>Mit deinem Handy in Raum ${esc(l.code)} einsteigen.</span></a>
+    ${l.eigener ? `<a class="wahl" href="/h/${esc(l.code)}">${GRAFIK.gross}<b>Zum Spielbrett</b><span>Zurück zum großen Bildschirm dieses Spiels.</span></a>` : ''}
+  </div>
+  <p class="mute small">Der Server spielt über ein Spotify-Konto, darum läuft immer nur ein Spiel. Ein neues geht, wenn dieses beendet ist.</p></div>`;
+}
+
 function vStart() {
-  return `<h1>Zeitstrahl</h1><p class="mute">Song hören, Jahr schätzen, richtig einsortieren.</p>
+  const i = U.ich;
+  const l = i?.laufend;
+  const einrOffen = i && !i.passwortNoetig && !W.fertig && !W.ohneSpotify && !angemeldet();
+  return `${vHeld()}
   ${meldungen()}
-  ${U.raeume.length ? `<div class="box"><b>Offene Räume</b>${U.raeume.map((r) => `<a class="btn full" style="margin-top:8px" href="/h/${esc(r.code)}">Zurück zu Raum ${esc(r.code)} · ${esc(ART_NAME[r.modus] || '')}</a>`).join('')}</div>` : ''}
-  <div class="karten">
+  ${l ? vLaufend(l) : `${einrOffen ? `<button class="box einr-hinweis" data-a="schritt" data-k="einrichtung"><b>Erst einrichten?</b><span class="mute small">Spotify verbinden und festlegen, wo die Musik läuft. Ich führ dich durch.</span><i class="pfeil" aria-hidden="true">›</i></button>` : ''}
+  <div class="karten zwei">
     <button class="wahl" data-a="schritt" data-k="wie">${GRAFIK.gross}<b>Spiel leiten</b><span>Laptop an die Box oder ein Handy für alle. Hier wählst du Spiel und Songs.</span></button>
     <a class="wahl" href="/j">${GRAFIK.handy}<b>Mitspielen</b><span>Code vom großen Bildschirm eingeben und los.</span></a>
-  </div>
+  </div>`}
   ${installHinweis()}
-  <p style="text-align:center;margin-top:18px"><a href="/statistik">Statistik</a></p>`;
+  <div class="box"><b>Design</b><div style="margin-top:8px">${designWahl(gemerktesDesign())}</div></div>
+  <p class="fusszeile"><a href="/statistik">Statistik</a> · <button class="linkknopf" data-a="einrNeu">Einrichtung</button></p>
+  ${ticker()}`;
+}
+
+// ---------- Geführte Einrichtung ----------
+const EINR = [['hallo', 'Hallo'], ['app', 'Spotify-App'], ['login', 'Anmelden'], ['ton', 'Musik'], ['fertig', 'Fertig']];
+
+function einrSchritt() {
+  const i = U.ich;
+  if (!i) return 'laden';
+  if (W.schritt === 'hallo') return 'hallo';
+  if (i.passwortNoetig) return 'zugang';
+  if (!W.ohneSpotify) {
+    if (!i.clientId) return 'app';
+    if (!angemeldet()) return 'login';
+    if (W.schritt !== 'fertig') return 'ton';
+  }
+  return 'fertig';
+}
+
+const kopierzeile = (text) => `<div class="kopierzeile"><code>${esc(text)}</code><button data-a="kopieren" data-text="${esc(text)}">Kopieren</button></div>`;
+
+function vEinrichtung() {
+  const i = U.ich;
+  const k = einrSchritt();
+  const nr = Math.max(0, EINR.findIndex(([id]) => id === (k === 'zugang' ? 'app' : k)));
+  const leiste = `<ol class="einr-schritte" aria-label="Schritt ${nr + 1} von ${EINR.length}">${EINR.map(([, n], j) => `<li class="${j < nr ? 'ok' : j === nr ? 'jetzt' : ''}"><i>${j < nr ? '✓' : j + 1}</i><span>${n}</span></li>`).join('')}</ol>`;
+  const ohne = '<button class="leise" data-a="ohneSpotify">Ohne Spotify spielen</button>';
+  let inhalt;
+  if (k === 'laden') inhalt = '<p class="mute">Verbinde mit dem Server …</p>';
+  else if (k === 'hallo') {
+    inhalt = `<div class="rec einr-rec">${vinyl}</div><h1>Willkommen!</h1>
+    <p>In drei kurzen Schritten ist alles bereit: Spotify verbinden, festlegen wo die Musik läuft, fertig. Mitspieler brauchen später nur ihr Handy.</p>
+    <label>Wie soll's aussehen?</label>${designWahl(gemerktesDesign())}
+    <button class="pri full play" data-a="einrWeiter" data-k="app">Los geht's</button>`;
+  } else if (k === 'zugang') {
+    inhalt = `<h1>Kurz anmelden</h1>${vZugang()}`;
+  } else if (k === 'app') {
+    if (!i.loginMoeglich) {
+      inhalt = `<h1>Am Server-Rechner weitermachen</h1>
+      <p>Spotify erlaubt die Einrichtung nur direkt an dem Rechner, auf dem Zeitstrahl läuft. Öffne dort im Browser:</p>
+      ${kopierzeile(i.lokaleAdresse || 'http://127.0.0.1:8080')}<p class="mute small">Danach kann jedes Gerät im WLAN das Spiel leiten oder mitspielen.</p>${ohne}`;
+    } else {
+      const redirect = i.redirect;
+      inhalt = `<h1>Spotify-App anlegen</h1>
+      <p class="mute">Einmalig, dauert zwei Minuten. Damit darf Zeitstrahl Musik über dein Konto abspielen.</p>
+      <ol class="einr-liste">
+        <li><a class="btn" href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Spotify-Entwicklerseite öffnen ↗</a><span class="mute small">Mit deinem normalen Spotify-Konto einloggen, dann <b>Create app</b>.</span></li>
+        <li><span>Als App-Name und Beschreibung passt alles, zum Beispiel:</span>${kopierzeile('Zeitstrahl')}</li>
+        <li><span>Bei <b>Redirect URIs</b> diese Adresse einfügen und auf <b>Add</b> tippen:</span>${kopierzeile(redirect)}</li>
+        <li><span><b>Web API</b> und <b>Web Playback SDK</b> anhaken, Bedingungen bestätigen, <b>Save</b>.</span></li>
+        <li><span>Oben steht jetzt die <b>Client ID</b>. Kopieren und hier einfügen:</span>
+          <input id="cid" placeholder="32 Zeichen, z. B. 1a2b3c…" autocomplete="off" spellcheck="false"></li>
+      </ol>
+      <button class="pri full" data-a="cid">Weiter</button>${ohne}`;
+    }
+  } else if (k === 'login') {
+    inhalt = i.loginMoeglich ? `<h1>Mit Spotify anmelden</h1>
+      <p>Spotify fragt gleich, ob Zeitstrahl dein Konto nutzen darf. Danach geht's hier automatisch weiter.</p>
+      <p class="mute small">Premium ist Pflicht, sonst spielt Spotify nichts ab. Mitspieler brauchen kein Spotify.</p>
+      <button class="pri full play" data-a="anmelden">Mit Spotify anmelden</button>
+      ${i.clientIdAusConfig ? '' : '<button class="leise" data-a="cidNeu">Client ID ändern</button>'}${ohne}`
+      : `<h1>Am Server-Rechner anmelden</h1><p>Spotify erlaubt den Login nur dort. Öffne:</p>${kopierzeile(i.lokaleAdresse)}${ohne}`;
+  } else if (k === 'ton') {
+    const kk = i.spotify;
+    const sdk = modus() === 'sdk';
+    const g = U.geraete;
+    inhalt = `<h1>Wo läuft die Musik?</h1>
+    <p class="mute">Angemeldet als <b>${esc(kk.name)}</b>.${kk.produkt && kk.produkt !== 'premium' ? ' <span class="fehler">Kein Premium: Spotify spielt so nichts ab.</span>' : ''}</p>
+    <div class="karten zwei">
+      ${pl.sdkMoeglich() ? `<button class="wahl ${sdk ? 'an' : ''}" data-a="einrTon" data-k="sdk" aria-pressed="${sdk}">${GRAFIK.gross}<b>Dieser Browser</b><span>Laptop oder PC hängt an der Box. Einfachste Variante.</span></button>` : ''}
+      <button class="wahl ${!sdk ? 'an' : ''}" data-a="einrTon" data-k="connect" aria-pressed="${!sdk}">${GRAFIK.handy}<b>Anderes Gerät</b><span>Musikbox, Handy oder Fernseher mit Spotify. Das Spielbrett kann woanders sein.</span></button>
+    </div>
+    ${sdk ? '' : `<div class="box"><label for="geraet" style="margin-top:0">Gerät</label>
+      ${g == null ? `<p class="mute small">${U.geraeteLaden ? 'Suche Geräte …' : 'Noch keine Geräte geladen.'}</p>`
+        : g.length ? `<select id="geraet"><option value="">Gerät wählen …</option>${g.map((d) => `<option value="${esc(d.id)}" ${d.id === pl.gemerktesGeraet() ? 'selected' : ''}>${esc(d.name)} (${esc(d.type)})</option>`).join('')}</select>`
+        : '<p class="fehler small">Kein Gerät gefunden.</p>'}
+      <p class="hinweis">Nicht dabei? Auf dem Gerät die Spotify-App öffnen und kurz etwas abspielen, dann neu laden.</p>
+      <button class="full" data-a="geraete" ${U.geraeteLaden ? 'disabled' : ''}>Geräte neu laden</button></div>`}
+    <button class="pri full" data-a="einrWeiter" data-k="fertig">Weiter</button>`;
+  } else {
+    inhalt = `<div class="konfetti" aria-hidden="true">${JAHRE.slice(0, 9).map((y, j) => `<span style="--j:${j};background:${farbe(y)}">${y}</span>`).join('')}</div>
+    <h1>Alles bereit!</h1>
+    <p>${W.ohneSpotify ? 'Ohne Spotify: Die Musik spielst du selbst ab, zum Beispiel vom Handy. Zeitstrahl zeigt pro Runde, welcher Song dran ist, nur für dich.' : 'Spotify ist verbunden. Beim Spielen läuft die Musik ' + (modus() === 'sdk' ? 'hier im Browser.' : 'auf dem gewählten Gerät.')}</p>
+    <p class="mute small">Ändern kannst du das jederzeit unten auf der Startseite unter „Einrichtung“.</p>
+    <button class="pri full play" data-a="einrFertig" data-k="wie">Erstes Spiel starten</button>
+    <button class="leise" data-a="einrFertig" data-k="start">Zur Startseite</button>`;
+  }
+  return `${k === 'hallo' ? '' : zurueck('start')}${leiste}${k === 'hallo' || k === 'laden' ? '' : meldungen()}<div class="einr">${inhalt}</div>`;
 }
 
 function vWie() {
@@ -206,7 +341,7 @@ function vEinrichten() {
 }
 
 function vSetup() {
-  return ({ start: vStart, wie: vWie, spiel: vSpiel, einrichten: vEinrichten })[U.schritt]?.() || vStart();
+  return ({ start: vStart, wie: vWie, spiel: vSpiel, einrichten: vEinrichten, einrichtung: vEinrichtung })[U.schritt]?.() || vStart();
 }
 
 function regeln() {
@@ -243,10 +378,9 @@ function vDecks() {
   ${U.decks.map((d) => {
     const fs = d.fortschritt;
     return `<div class="box"><b>${esc(d.name)}</b><p class="mute small">${d.anzahl === d.gesamt ? d.anzahl + ' Songs' : `${d.anzahl} von ${d.gesamt} Songs ausgewählt`} · ${d.unsicher} unsicher · ${d.offen} ungeprüft</p>
-    ${fs?.laeuft ? `<p class="small">Jahre prüfen: ${fs.fertig}/${fs.gesamt}</p><div class="balken"><i style="width:${Math.round(fs.fertig / Math.max(1, fs.gesamt) * 100)}%"></i></div>` : ''}
-    ${fs?.fehler ? `<p class="fehler small">${esc(fs.fehler)}</p>` : ''}
+    ${pruefAnzeige(fs)}
     <div class="aktionen">
-      <button data-a="pruefen" data-id="${esc(d.id)}" ${d.offen && !fs?.laeuft ? '' : 'disabled'}>${d.offen ? 'Jahre prüfen' : 'Jahre geprüft'}</button>
+      <button data-a="pruefen" data-id="${esc(d.id)}" ${d.offen && !fs?.laeuft ? '' : 'disabled'}>${fs?.laeuft ? '<span class="dreher" aria-hidden="true"></span>Prüfe …' : d.offen ? 'Jahre prüfen' : 'Jahre geprüft ✓'}</button>
       <button data-a="liste" data-id="${esc(d.id)}">${U.sicher === 'liste' + d.id ? 'Wirklich? Zeigt alle Titel!' : 'Songs auswählen (Spoiler!)'}</button>
       <button data-a="loeschen" data-id="${esc(d.id)}">${U.sicher === 'weg' + d.id ? 'Wirklich löschen?' : 'Löschen'}</button>
     </div></div>`;
@@ -267,7 +401,7 @@ function vListe() {
   <div class="liste">${songs.map((s) => `<div class="zeile mitwahl ${s.status === 'unsicher' ? 'unsicher' : ''} ${s.aus ? 'aus' : ''}">
     <input type="checkbox" class="wahlbox" data-f="aus" data-uri="${esc(s.uri)}" ${s.aus ? '' : 'checked'} aria-label="Song mitspielen lassen">
     <input type="number" inputmode="numeric" min="1900" max="2099" value="${s.y ?? ''}" data-f="jahr" data-uri="${esc(s.uri)}" aria-label="Jahr">
-    <div><b>${esc(s.t)}</b><span>${esc(s.a)}</span><br><span>Spotify ${s.sy ?? '?'} · MusicBrainz ${s.mby ?? (s.status ? '–' : 'ungeprüft')}</span>${s.status === 'unsicher' ? '<span class="marke">unsicher</span>' : s.status === 'manuell' ? '<span class="marke grau">von Hand</span>' : s.status === 'unbekannt' ? '<span class="marke grau">nicht gefunden</span>' : ''}</div>
+    <div><b>${esc(s.t)}</b><span>${esc(s.a)}</span><br><span>Spotify ${s.sy ?? '?'} · ${s.pq === 'itunes' ? 'iTunes' : 'MusicBrainz'} ${s.mby ?? (s.status ? '–' : 'ungeprüft')}</span>${s.status === 'unsicher' ? '<span class="marke">unsicher</span>' : s.status === 'manuell' ? '<span class="marke grau">von Hand</span>' : s.status === 'unbekannt' ? '<span class="marke grau">nicht gefunden</span>' : ''}</div>
     <button data-a="songWeg" data-uri="${esc(s.uri)}" aria-label="Song entfernen">×</button></div>`).join('')}</div>`;
 }
 
@@ -328,6 +462,7 @@ function vSieg() {
 }
 
 let letzterSchluessel = '';
+let letztesHtml = '';
 function render() {
   // Der Seitentitel bleibt immer gleich, damit nichts im Tab-Switcher verrät, was läuft
   document.title = 'Zeitstrahl';
@@ -337,6 +472,9 @@ function render() {
   else if (ansicht === 'spiel' && S) html = ({ verdeckt: vVerdeckt, widerspruch: vWiderspruch, aufgeloest: vAufgeloest, sieg: vSieg })[S.phase]();
   else { ansicht = 'setup'; html = vSetup(); }
   // Fokus und Eingaben überleben das Neuzeichnen (Fortschrittsanzeige tickt im Hintergrund)
+  // Unverändert (z. B. Fortschritt im Hintergrund): nicht neu aufbauen, sonst starten die Animationen neu
+  if (html === letztesHtml) return;
+  letztesHtml = html;
   const fokus = document.activeElement?.id;
   const werte = {};
   for (const id of ['pl', 'cid', 'pw']) { const el = document.getElementById(id); if (el) werte[id] = el.value; }
@@ -349,8 +487,19 @@ function render() {
 }
 
 // ---------- Aktionen ----------
+let ersterBesuchGeprueft = false;
 async function ichLaden() {
   try { U.ich = await api('/api/ich'); } catch (e) { U.fehler = e.message; }
+  // Frisch installiert und direkt am Server-Rechner: gleich in den Assistenten
+  if (!ersterBesuchGeprueft && U.ich) {
+    ersterBesuchGeprueft = true;
+    const i = U.ich;
+    if (ansicht === 'setup' && U.schritt === 'start' && !W.fertig && !W.ohneSpotify && !i.laufend && i.loginMoeglich && !i.clientId) {
+      U.schritt = 'einrichtung';
+      history.replaceState({ schritt: 'einrichtung' }, '', '/?s=einrichtung');
+    }
+  }
+  if (U.schritt === 'einrichtung' && einrSchritt() === 'ton' && modus() === 'connect' && U.geraete == null && !U.geraeteLaden) geraeteLaden();
   render();
   if (istHost()) await Promise.all([decksLaden(), raeumeLaden()]);
   if (angemeldet() && modus() === 'connect') geraeteLaden();
@@ -405,11 +554,11 @@ async function raumEroeffnen() {
   U.busy = true; U.fehler = ''; render();
   try {
     const zeitOk = E.art === 'buzzer' ? [30, 45, 60, 90].includes(E.zeit) : true;
-    const einst = { modus: E.art, runden: E.runden, zeit: zeitOk ? E.zeit : 45, zeitbonus: E.zeitbonus, zufallsStart: E.zufallsStart, ziel: E.pziel };
+    const einst = { modus: E.art, runden: E.runden, zeit: zeitOk ? E.zeit : 45, zeitbonus: E.zeitbonus, zufallsStart: E.zufallsStart, ziel: E.pziel, design: gemerktesDesign() };
     const { code } = await api('/api/raum', { method: 'POST', body: { sprachen: E.sprachen, decks: E.decks, einst } });
     location.assign('/h/' + code);
     return;
-  } catch (e) { U.fehler = e.message; }
+  } catch (e) { U.fehler = e.message; if (e.status === 409) ichLaden(); }
   U.busy = false; render();
 }
 
@@ -522,10 +671,30 @@ app.addEventListener('click', async (e) => {
       catch (err) { U.fehler = err.message; render(); }
       return;
     case 'cid':
-      try { await api('/api/einrichtung', { method: 'POST', body: { clientId: app.querySelector('#cid')?.value || '' } }); U.fehler = ''; U.info = 'Gespeichert. Jetzt mit Spotify anmelden.'; ichLaden(); }
+      try { await api('/api/einrichtung', { method: 'POST', body: { clientId: app.querySelector('#cid')?.value || '' } }); U.fehler = ''; U.info = U.schritt === 'einrichtung' ? '' : 'Gespeichert. Jetzt mit Spotify anmelden.'; ichLaden(); }
       catch (err) { U.fehler = err.message; render(); }
       return;
     case 'art': E.art = b.dataset.k; sichernSetup(); gehe('einrichten'); return;
+    case 'kopieren':
+      try { await navigator.clipboard.writeText(b.dataset.text); b.textContent = 'Kopiert ✓'; }
+      catch { b.textContent = 'Markieren und kopieren'; }
+      setTimeout(() => { b.textContent = 'Kopieren'; }, 1800);
+      return;
+    case 'einrWeiter':
+      W.schritt = b.dataset.k; W.ohneSpotify = false; sichernEinr();
+      if (W.schritt === 'ton' && modus() === 'connect' && U.geraete == null) geraeteLaden();
+      U.fehler = ''; U.info = ''; render(); return;
+    case 'einrTon':
+      E.modus = b.dataset.k; sichernSetup();
+      if (modus() === 'connect' && U.geraete == null) geraeteLaden();
+      render(); return;
+    case 'ohneSpotify': W.ohneSpotify = true; W.schritt = 'fertig'; sichernEinr(); U.fehler = ''; render(); return;
+    case 'einrNeu': W.schritt = 'hallo'; W.ohneSpotify = false; sichernEinr(); gehe('einrichtung'); return;
+    case 'einrFertig': W.fertig = true; W.schritt = 'fertig'; sichernEinr(); gehe(b.dataset.k); return;
+    case 'cidNeu':
+      try { await api('/api/einrichtung', { method: 'POST', body: { clientId: '' } }); } catch { /* Feld kommt trotzdem */ }
+      ichLaden(); return;
+    case 'design': designSetzen(b.dataset.skinWahl, true); render(); return;
     case 'schritt': if (b.classList.contains('zurueckknopf') && history.state?.schritt) history.back(); else gehe(b.dataset.k); return;
     case 'raum': raumEroeffnen(); return;
     case 'geraete': U.fehler = ''; geraeteLaden(); return;
@@ -543,7 +712,14 @@ app.addEventListener('click', async (e) => {
       D.meinePlaylists().then((l) => { U.playlists = l; }, (err) => { U.fehler = err.message; })
         .finally(() => { U.busy = false; render(); });
       return;
-    case 'pruefen': U.info = ''; await D.deckPruefen(id).catch(() => {}); decksLaden(); return;
+    case 'pruefen': {
+      U.info = '';
+      // Sofort zeigen, dass es losgeht, die Antwort vom Server kommt gleich hinterher
+      const dk = U.decks.find((x) => x.id === id);
+      if (dk) { dk.fortschritt = { laeuft: true, fertig: dk.gesamt - dk.offen, gesamt: dk.gesamt }; render(); }
+      try { await D.deckPruefen(id); } catch (err) { U.fehler = err.message; }
+      decksLaden(); return;
+    }
     case 'liste':
       if (U.sicher !== 'liste' + id) { U.sicher = 'liste' + id; break; }
       U.sicher = null; U.liste = null; ansicht = 'liste'; render();
@@ -590,10 +766,11 @@ const RUECKMELDUNG = {
 
 export function start() {
   const q = new URLSearchParams(location.search);
-  if (['wie', 'spiel', 'einrichten'].includes(q.get('s'))) U.schritt = q.get('s');
-  // Nach dem Spotify-Login zurück zur Einrichtung
-  if (q.get('spotify') === 'ok') { U.info = 'Mit Spotify verbunden.'; U.schritt = 'einrichten'; }
-  if (q.get('fehler')) { U.fehler = RUECKMELDUNG[q.get('fehler')] || 'Das hat nicht geklappt.'; U.schritt = 'einrichten'; }
+  if (['wie', 'spiel', 'einrichten', 'einrichtung'].includes(q.get('s'))) U.schritt = q.get('s');
+  // Nach dem Spotify-Login dahin zurück, wo man herkam: Assistent oder Spiel-Einrichtung
+  const imAssistent = !W.fertig && W.schritt !== 'hallo';
+  if (q.get('spotify') === 'ok') { U.info = imAssistent ? '' : 'Mit Spotify verbunden.'; U.schritt = imAssistent ? 'einrichtung' : 'einrichten'; }
+  if (q.get('fehler')) { U.fehler = RUECKMELDUNG[q.get('fehler')] || 'Das hat nicht geklappt.'; U.schritt = imAssistent ? 'einrichtung' : 'einrichten'; }
   if (!['handy', ...Object.keys(SPIELE)].includes(E.art)) E.art = 'handy';
   history.replaceState({ schritt: U.schritt }, '', U.schritt === 'start' ? '/' : '/?s=' + U.schritt);
   render();

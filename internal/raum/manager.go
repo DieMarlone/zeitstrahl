@@ -174,6 +174,34 @@ func (m *Manager) RaeumeVonHost(host string) []Info {
 	return out
 }
 
+// Es gibt nur ein Spotify-Konto pro Server, also läuft höchstens ein Spiel gleichzeitig.
+// Ein Raum zählt, solange jemand verbunden ist. Ein laufendes Spiel zählt auch kurz ohne Verbindung,
+// damit ein neu geladener Host-Bildschirm seinen Platz nicht verliert. Eine leere Lobby blockiert nichts.
+const Ruhezeit = 30 * time.Minute
+
+func (m *Manager) Laufend() (Info, string, bool) {
+	m.mu.Lock()
+	liste := make([]*eintrag, 0, len(m.raeume))
+	for _, e := range m.raeume {
+		liste = append(liste, e)
+	}
+	m.mu.Unlock()
+	var best *Raum
+	for _, e := range liste {
+		e.mu.Lock()
+		kuerzlich := e.r.Phase != PhaseLobby && m.jetzt().Sub(e.r.Zuletzt) < Ruhezeit
+		aktiv := e.r.Phase != PhaseEnde && (len(e.clients) > 0 || kuerzlich)
+		if aktiv && (best == nil || e.r.Zuletzt.After(best.Zuletzt)) {
+			best = e.r
+		}
+		e.mu.Unlock()
+	}
+	if best == nil {
+		return Info{}, "", false
+	}
+	return Info{Code: best.Code, Modus: best.Einst.Modus, Phase: best.Phase}, best.Host, true
+}
+
 func (m *Manager) IstHost(code, host string) bool {
 	e := m.hole(code)
 	if e == nil || host == "" {

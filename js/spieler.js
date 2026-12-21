@@ -1,6 +1,6 @@
 // Spieler-Handy in „Alle raten“ und „Zeitstrahl parallel“: beitreten, tippen, Ergebnis sehen.
 // Vor dem Auflösen schickt der Server hierher nichts über den laufenden Song.
-import { esc, lesen, mehrzahl, schreiben, farbe, karte, api, verbinden, wachHalten, fristAb, sekundenBis, MODUS_NAME, tokenPunkte, installHinweis, spielerFarbe } from './ui.js';
+import { esc, lesen, mehrzahl, schreiben, farbe, karte, api, verbinden, wachHalten, fristAb, sekundenBis, MODUS_NAME, tokenPunkte, installHinweis, spielerFarbe, designSetzen } from './ui.js';
 
 const app = document.getElementById('app');
 let code = '';
@@ -278,6 +278,7 @@ function render(erzwingen = false) {
 function nachStand(neu) {
   const alt = Z;
   Z = neu;
+  designSetzen(neu.einst?.design, true);
   fehler = '';
   if (neu.phase === 'runde' && neu.runde?.rest != null) frist = fristAb(neu.runde.rest);
   else if (neu.phase !== 'runde') frist = null;

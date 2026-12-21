@@ -30,6 +30,9 @@ type Dienst struct {
 	queue    chan deckRef
 	fMu      sync.Mutex
 	fortschr map[deckRef]*Fortschritt
+	mbPause  time.Time // bis dahin wartet die Prüfung auf MusicBrainz (für die Anzeige)
+	itMu     sync.Mutex
+	itLetzte time.Time
 }
 
 type deckRef struct{ host, id string }
@@ -39,6 +42,8 @@ type Fortschritt struct {
 	Gesamt int    `json:"gesamt"`
 	Fehler string `json:"fehler,omitempty"`
 	Laeuft bool   `json:"laeuft"`
+	// Sekunden bis zum nächsten Versuch, wenn MusicBrainz gerade überlastet ist
+	WarteSek int `json:"warteSek,omitempty"`
 }
 
 // ImportFehler hat einen Text, der so in der Oberfläche stehen darf
@@ -393,8 +398,12 @@ func (d *Dienst) URIFuer(ctx context.Context, host string, s modell.Song) (strin
 
 const mbAbstand = 1100 * time.Millisecond
 
+// MusicBrainz antwortet bei Last oft mit 503, auch bei korrektem Abstand. Einmal kurz nachfassen,
+// danach übernimmt iTunes, statt lange zu warten.
+var mbPausen = []time.Duration{2 * time.Second}
+
 func (d *Dienst) mbHolen(pfad string, ziel any) (bool, error) {
-	for versuch := 0; versuch < 2; versuch++ {
+	for versuch := 0; versuch <= len(mbPausen); versuch++ {
 		d.mbMu.Lock()
 		if w := time.Until(d.mbLetzte.Add(mbAbstand)); w > 0 {
 			time.Sleep(w)
@@ -422,7 +431,10 @@ func (d *Dienst) mbHolen(pfad string, ziel any) (bool, error) {
 		case res.StatusCode == 404:
 			return false, nil
 		case res.StatusCode == 503:
-			time.Sleep(2500 * time.Millisecond)
+			if versuch < len(mbPausen) {
+				d.pauseBis(time.Now().Add(mbPausen[versuch]))
+				time.Sleep(mbPausen[versuch])
+			}
 			continue
 		case res.StatusCode != 200:
 			return false, fmt.Errorf("MusicBrainz %d", res.StatusCode)
@@ -475,7 +487,17 @@ func (d *Dienst) Pruefen(host, id string) {
 		d.fMu.Unlock()
 		return
 	}
-	d.fortschr[ref] = &Fortschritt{Laeuft: true}
+	f := &Fortschritt{Laeuft: true}
+	// Zahlen gleich mitgeben, sonst zeigt die Oberfläche bis zum Start „0 von 0“
+	if dk, ok := d.Store.Deck(host, id); ok {
+		f.Gesamt = len(dk.Songs)
+		for _, s := range dk.Songs {
+			if s.Status != "" {
+				f.Fertig++
+			}
+		}
+	}
+	d.fortschr[ref] = f
 	d.fMu.Unlock()
 	select {
 	case d.queue <- ref:
@@ -491,6 +513,9 @@ func (d *Dienst) Fortschritt(host, id string) *Fortschritt {
 	defer d.fMu.Unlock()
 	if f := d.fortschr[deckRef{host, id}]; f != nil {
 		c := *f
+		if w := time.Until(d.mbPause); c.Laeuft && w > 0 {
+			c.WarteSek = int(w.Seconds()) + 1
+		}
 		return &c
 	}
 	return nil
@@ -509,11 +534,20 @@ func (d *Dienst) OffeneEinreihen() {
 	}
 }
 
+func (d *Dienst) pauseBis(t time.Time) {
+	d.fMu.Lock()
+	d.mbPause = t
+	d.fMu.Unlock()
+}
+
 func (d *Dienst) setze(ref deckRef, f Fortschritt) {
 	d.fMu.Lock()
 	d.fortschr[ref] = &f
 	d.fMu.Unlock()
 }
+
+// Wenn MusicBrainz länger ausfällt: Deck pausieren statt abbrechen
+var mbRunden = []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute}
 
 func (d *Dienst) arbeiter() {
 	for ref := range d.queue {
@@ -536,6 +570,21 @@ func (d *Dienst) arbeiter() {
 				continue
 			}
 			y, err := d.MBJahr(dk.Songs[i])
+			quelle := ""
+			if err != nil {
+				if iy, ierr := d.ITunesJahrFuer(dk.Songs[i]); ierr == nil && iy != nil {
+					y, err, quelle = iy, nil, "itunes"
+				} else if ierr != nil {
+					log.Printf("iTunes: %v", ierr)
+				}
+			}
+			for runde := 0; err != nil && runde < len(mbRunden); runde++ {
+				log.Printf("MusicBrainz: %v, neuer Versuch in %s", err, mbRunden[runde])
+				d.setze(ref, Fortschritt{Fertig: fertig, Gesamt: gesamt, Laeuft: true, Fehler: "MusicBrainz ist gerade überlastet. Ich warte kurz und mache dann von allein weiter."})
+				d.pauseBis(time.Now().Add(mbRunden[runde]))
+				time.Sleep(mbRunden[runde])
+				y, err = d.MBJahr(dk.Songs[i])
+			}
 			if err != nil {
 				log.Printf("MusicBrainz: %v", err)
 				fehler = "MusicBrainz antwortet gerade nicht. Später nochmal „Jahre prüfen“."
@@ -549,6 +598,7 @@ func (d *Dienst) arbeiter() {
 			for k := range aktuell.Songs {
 				if aktuell.Songs[k].URI == dk.Songs[i].URI && aktuell.Songs[k].Status == "" {
 					aktuell.Songs[k].MBY = y
+					aktuell.Songs[k].PQ = quelle
 					aktuell.Songs[k].Y, aktuell.Songs[k].Status = Entscheide(aktuell.Songs[k].SY, y)
 				}
 			}

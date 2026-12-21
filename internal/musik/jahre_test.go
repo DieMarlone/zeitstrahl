@@ -3,6 +3,8 @@ package musik
 import (
 	"encoding/json"
 	"testing"
+
+	"zeitstrahl/internal/modell"
 )
 
 func TestBereinigeTitel(t *testing.T) {
@@ -93,5 +95,22 @@ func TestKlassikerParsen(t *testing.T) {
 	k, err := KlassikerParsen(src)
 	if err != nil || len(k) != 2 || *k[1].Y != 1983 || k[1].L != "de" {
 		t.Fatal(err, k)
+	}
+}
+
+func TestITunesJahr(t *testing.T) {
+	treffer := []ITunesTreffer{
+		{ArtistName: "Queen", TrackName: "Bohemian Rhapsody (Remastered 2011)", ReleaseDate: "1975-10-31T08:00:00Z"},
+		{ArtistName: "Queen", TrackName: "Bohemian Rhapsody (Live Aid)", ReleaseDate: "2018-10-19T07:00:00Z"},
+		{ArtistName: "Panic! At the Disco", TrackName: "Bohemian Rhapsody", ReleaseDate: "2004-01-01T08:00:00Z"},
+		{ArtistName: "Queen", TrackName: "Bohemian Rhapsody Karaoke Medley", ReleaseDate: "1970-01-01T08:00:00Z"},
+		{ArtistName: "Queen", TrackName: "Killer Queen", ReleaseDate: "1974-10-11T07:00:00Z"},
+	}
+	y := ITunesJahr(treffer, modell.Song{T: "Bohemian Rhapsody - Remastered 2011", A: "Queen"})
+	if y == nil || *y != 1975 {
+		t.Fatalf("Jahr %v, erwartet 1975 (Cover, anderer Titel und Medley zählen nicht)", y)
+	}
+	if y := ITunesJahr(treffer, modell.Song{T: "Somebody to Love", A: "Queen"}); y != nil {
+		t.Fatalf("ohne passenden Titel kein Jahr, war %d", *y)
 	}
 }

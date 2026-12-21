@@ -38,6 +38,7 @@ type Einstellungen struct {
 	Zeitbonus    bool   `json:"zeitbonus"`
 	ZufallsStart bool   `json:"zufallsStart"`
 	AutoWeiter   bool   `json:"autoWeiter"` // Host-Bildschirm geht nach der Auflösung von allein weiter
+	Design       string `json:"design"`     // platte, kassette oder disco; gilt für alle Geräte im Raum
 }
 
 type Spieler struct {
@@ -144,6 +145,11 @@ func Normalisieren(e Einstellungen) Einstellungen {
 	case ModusParallel, ModusKlassik, ModusHoeher, ModusBuzzer:
 	default:
 		e.Modus = ModusAlle
+	}
+	switch e.Design {
+	case "platte", "kassette", "disco":
+	default:
+		e.Design = "platte"
 	}
 	if e.Modus == ModusBuzzer && e.Zeit == 0 {
 		e.Zeit = 45

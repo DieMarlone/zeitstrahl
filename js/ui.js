@@ -7,10 +7,24 @@ export const schreiben = (k, v) => { try { v == null ? localStorage.removeItem(k
 const DEK = { 1950: '#9fd3ff', 1960: '#a6f0c6', 1970: '#ffb38a', 1980: '#ff9fd1', 1990: '#c9b3ff', 2000: '#ffe17a', 2010: '#8ef0ea', 2020: '#ffc4c4' };
 export const farbe = (y) => DEK[Math.min(2020, Math.max(1950, Math.floor(y / 10) * 10))];
 
-export const vinyl = `<svg viewBox="0 0 200 200" aria-hidden="true"><defs><radialGradient id="g" cx="40%" cy="35%"><stop offset="0" stop-color="#3a3340"/><stop offset="1" stop-color="#0d0b0f"/></radialGradient></defs>
+// Verdeckte Karte: Schallplatte, im Kassetten-Design eine Kassette (CSS blendet je nach data-skin um)
+export const vinyl = `<svg class="bild-platte" viewBox="0 0 200 200" aria-hidden="true"><defs><radialGradient id="g" cx="40%" cy="35%"><stop offset="0" stop-color="#3a3340"/><stop offset="1" stop-color="#0d0b0f"/></radialGradient></defs>
 <circle cx="100" cy="100" r="98" fill="url(#g)"/>${[86, 76, 66, 56, 48].map((r) => `<circle cx="100" cy="100" r="${r}" fill="none" stroke="#fff" stroke-opacity=".07" stroke-width="1.5"/>`).join('')}
 <path d="M40 60a70 70 0 0 1 40-26" stroke="#fff" stroke-opacity=".25" stroke-width="5" fill="none" stroke-linecap="round"/>
-<circle cx="100" cy="100" r="36" fill="#ff2e63"/><text x="100" y="114" text-anchor="middle" font-family="Archivo Black,Impact" font-size="40" fill="#fff">?</text><circle cx="100" cy="100" r="4" fill="#0d0b0f"/></svg>`;
+<circle cx="100" cy="100" r="36" style="fill:var(--acc)"/><text x="100" y="114" text-anchor="middle" font-size="40" fill="#fff" style="font-family:var(--disp)">?</text><circle cx="100" cy="100" r="4" fill="#0d0b0f"/></svg>
+<svg class="bild-kassette" viewBox="0 0 240 150" aria-hidden="true"><rect x="4" y="4" width="232" height="142" rx="12" style="fill:var(--acc2);stroke:var(--ink)" stroke-width="4"/><rect x="24" y="20" width="192" height="44" rx="4" style="fill:var(--card)"/><text x="120" y="52" text-anchor="middle" font-size="28" style="fill:var(--ink);font-family:var(--disp)">MIX ?</text><rect x="56" y="78" width="128" height="40" rx="20" style="fill:var(--ink)" fill-opacity=".15"/><circle class="spule" cx="82" cy="98" r="14" style="fill:var(--card);stroke:var(--ink)" stroke-width="3" stroke-dasharray="6 4"/><circle class="spule" cx="158" cy="98" r="14" style="fill:var(--card);stroke:var(--ink)" stroke-width="3" stroke-dasharray="6 4"/><path d="M60 146l14-20h92l14 20" fill="none" style="stroke:var(--ink)" stroke-width="4"/></svg>`;
+
+// ---------- Designs ----------
+export const DESIGNS = { platte: 'Platte', kassette: 'Kassette', disco: 'Disco' };
+const DESIGN_KEY = 'zeitstrahl-design';
+export const gemerktesDesign = () => (DESIGNS[lesen(DESIGN_KEY)] ? lesen(DESIGN_KEY) : 'platte');
+export function designSetzen(d, merken = false) {
+  if (!DESIGNS[d]) d = 'platte';
+  document.documentElement.dataset.skin = d;
+  if (merken) schreiben(DESIGN_KEY, d);
+}
+export const designWahl = (akt, aktion = 'design') => `<div class="designwahl" role="group" aria-label="Design">${Object.entries(DESIGNS).map(([k, n]) =>
+  `<button class="${k === akt ? 'pri' : ''}" data-a="${aktion}" data-skin-wahl="${k}" aria-pressed="${k === akt}">${n}</button>`).join('')}</div>`;
 export const icoPlay = '<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3l12 7-12 7z" fill="currentColor"/></svg>';
 export const icoPause = '<svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h4v14H4zM12 3h4v14h-4z" fill="currentColor"/></svg>';
 export const icoVorn = '<svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h3v14H4zM17 3v14L8 10z" fill="currentColor"/></svg>';

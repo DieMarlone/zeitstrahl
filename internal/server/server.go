@@ -211,6 +211,9 @@ func (s *Server) ich(w http.ResponseWriter, r *http.Request) {
 		}
 		v["lokaleAdresse"] = "http://127.0.0.1:" + port
 	}
+	if l, lh, ok := s.raeume.Laufend(); ok {
+		v["laufend"] = map[string]any{"code": l.Code, "modus": l.Modus, "phase": l.Phase, "eigener": h != "" && lh == h}
+	}
 	if strings.HasPrefix(h, "sp:") {
 		if hd, ok := s.st.Host(h); ok {
 			var t spotify.Token
@@ -543,6 +546,10 @@ func (s *Server) raumErstellen(w http.ResponseWriter, r *http.Request) {
 		fehler(w, 400, "Ungültige Anfrage.")
 		return
 	}
+	if l, _, ok := s.raeume.Laufend(); ok {
+		fehler(w, 409, "Es läuft schon ein Spiel (Raum "+l.Code+"). Spiel mit oder beende es dort zuerst.")
+		return
+	}
 	songs := s.musik.SpielSongs(h, d.Sprachen, d.Decks)
 	var t spotify.Token
 	mitSpotify := strings.HasPrefix(h, "sp:") && s.st.Token(h, &t)
@@ -756,11 +763,12 @@ func (s *Server) statisch(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case p == "index.html":
 		w.Header().Set("Cache-Control", "no-cache")
-	case strings.HasPrefix(p, "fonts/"):
+	case strings.HasPrefix(p, "fonts/") && strings.HasSuffix(p, ".woff2"):
+		// Schriftdateien ändern sich nie, fonts.css schon (neue Designs), die fällt unten rein
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	default:
-		// Ohne Hashes in Dateinamen nur kurz cachen
-		w.Header().Set("Cache-Control", "public, max-age=300")
+		// Ohne Hashes in Dateinamen: immer kurz nachfragen (304, wenn unverändert), sonst mischt der Browser nach einem Update alte und neue Dateien
+		w.Header().Set("Cache-Control", "no-cache")
 	}
 	http.ServeFileFS(w, r, s.web, p)
 }

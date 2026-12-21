@@ -2,8 +2,8 @@
 // Zeigt den laufenden Song erst nach dem Auflösen. Die URI kommt nur hierher und wird nie angezeigt.
 import * as pl from './player.js';
 import {
-  esc, lesen, mehrzahl, farbe, vinyl, icoPlay, icoPause, icoVorn, karte, api, verbinden, wachHalten,
-  fristAb, sekundenBis, MODUS_NAME, tokenPunkte, spielerFarbe
+  esc, lesen, schreiben, mehrzahl, farbe, vinyl, icoPlay, icoPause, icoVorn, karte, api, verbinden, wachHalten,
+  fristAb, sekundenBis, MODUS_NAME, tokenPunkte, spielerFarbe, designSetzen, designWahl
 } from './ui.js';
 
 // Farbe pro Spieler aus der Reihenfolge im Raum, damit sie eindeutig ist
@@ -26,6 +26,9 @@ let startet = false;
 let zu = null;         // Raum geschlossen / kein Zugang
 let weiterUm = null;   // Zeitpunkt für „Automatisch weiter“
 let weiterAus = '';    // Runde, in der „Automatisch weiter“ angehalten wurde
+
+let geraete = null;    // Spotify-Geräte des Hosts, null = noch nicht geladen
+let geraeteLaden = false;
 
 const AUTO_SEK = 8;
 const E = lesen('zeitstrahl-setup') || {};
@@ -69,7 +72,7 @@ const umschalter = (feld, an, text) => `<label class="schalter"><input type="che
 
 function einstellungen() {
   const e = Z.einst;
-  let html = '';
+  let html = `<label>Design</label>${designWahl(e.design || 'platte')}<p class="mute small">Gilt auch auf allen Handys.</p>`;
   if (mitKarten()) html += `<label>Karten zum Sieg</label>${chipWahl('ziel', [5, 8, 10, 12, 15], e.ziel)}`;
   else html += `<label>Runden</label>${chipWahl('runden', [10, 15, 20, 30], e.runden)}`;
   const zeiten = buzzer() ? [30, 45, 60, 90] : hoeher() ? [0, 10, 15, 20, 30] : [0, 20, 30, 45, 60];
@@ -107,11 +110,41 @@ function vLobby() {
 
 function tonZeile() {
   if (!Z.spotify) return '<p class="hinweis">Ohne Spotify: Musik läuft woanders. Den Titel kannst du dir pro Runde einzeln anzeigen lassen.</p>';
+  const wahl = pl.sdkMoeglich() ? `<label>Wo läuft die Musik?</label><div class="chipwahl">
+    <button class="${modus() === 'sdk' ? 'pri' : ''}" data-a="tonmodus" data-v="sdk" aria-pressed="${modus() === 'sdk'}">Dieser Browser</button>
+    <button class="${modus() === 'connect' ? 'pri' : ''}" data-a="tonmodus" data-v="connect" aria-pressed="${modus() === 'connect'}">Spotify-Gerät</button></div>` : '';
   if (modus() === 'sdk') {
-    return tonAn ? '<p class="mute small">Ton ist an: Dieser Browser spielt die Musik.</p>'
-      : '<button class="full" data-a="ton" style="margin-top:10px">Ton testen</button><p class="mute small">Musik läuft über diesen Browser. Laptop an die Box.</p>';
+    return wahl + (tonAn ? '<p class="mute small">Ton ist an: Dieser Browser spielt die Musik.</p>'
+      : '<button class="full" data-a="ton" style="margin-top:10px">Ton testen</button><p class="mute small">Laptop an die Box. Soll die Musik woanders laufen, nimm „Spotify-Gerät“.</p>');
   }
-  return '<p class="mute small">Musik läuft über das Spotify-Gerät, das auf der Startseite gewählt ist.</p>';
+  return wahl + geraetWahl();
+}
+
+// Spotify Connect: Box, Fernseher oder ein Handy mit Spotify-App spielt, dieser Bildschirm steuert nur.
+function geraetWahl() {
+  const gemerkt = pl.gemerktesGeraet();
+  const liste = geraete == null
+    ? `<p class="mute small">${geraeteLaden ? 'Suche Geräte …' : 'Noch keine Geräte geladen.'}</p>`
+    : geraete.length
+      ? `<select id="geraet" aria-label="Spotify-Gerät"><option value="">Gerät wählen …</option>${geraete.map((d) => `<option value="${esc(d.id)}" ${d.id === gemerkt ? 'selected' : ''}>${esc(d.name)} (${esc(d.type)})</option>`).join('')}</select>`
+      : '<p class="fehler small">Kein Gerät gefunden.</p>';
+  return `${liste}
+    <button class="full" style="margin-top:8px" data-a="geraete" ${geraeteLaden ? 'disabled' : ''}>Geräte neu laden</button>
+    <p class="mute small">Taucht die Box nicht auf: Spotify-App öffnen, kurz was auf der Box abspielen, dann „Geräte neu laden“.</p>`;
+}
+
+async function geraeteHolen() {
+  if (geraeteLaden) return;
+  geraeteLaden = true; render();
+  try {
+    geraete = await pl.geraete();
+    const gemerkt = pl.gemerktesGeraet();
+    if (!geraete.some((g) => g.id === gemerkt)) {
+      const neu = geraete.find((g) => g.is_active) || geraete[0];
+      pl.geraetMerken(neu?.id || null);
+    }
+  } catch (e) { geraete = []; spielFehler = pl.fehlerText(e); }
+  geraeteLaden = false; render();
 }
 
 // ---------- Linke Spalte: Platte, Countdown, Wiedergabe bzw. aufgedeckter Song ----------
@@ -146,7 +179,7 @@ function wiedergabe() {
   if (r.uriFehler) return '<p class="fehler small" style="text-align:center">Diesen Song findet Spotify nicht.</p><button class="full" data-a="ueberspringen">Überspringen</button>';
   return `<button class="pri full" data-a="play" ${startet || !r.uri ? 'disabled' : ''}>${icoPlay} ${!r.uri ? 'Lade …' : startet ? 'Starte …' : 'Abspielen'}</button>
   <button class="full" data-a="play" ${r.uri ? '' : 'disabled'}>${icoVorn} Von vorn</button>
-  ${spielFehler ? `<p class="fehler small" style="text-align:center">${esc(spielFehler)}</p>` : ''}`;
+  ${spielFehler ? `<p class="fehler small" style="text-align:center">${esc(spielFehler)}</p>${modus() === 'connect' ? geraetWahl() : ''}` : ''}`;
 }
 
 function letzteRunde() {
@@ -398,6 +431,7 @@ async function abspielen() {
 function nachStand(neu) {
   const alt = Z;
   Z = neu;
+  designSetzen(neu.einst?.design, true);
   if (neu.phase === 'runde' && neu.runde?.rest != null) frist = fristAb(neu.runde.rest);
   else if (neu.phase !== 'runde') frist = null;
   const rundeNeu = !alt || alt.phase !== neu.phase || alt.runde?.nr !== neu.runde?.nr;
@@ -418,6 +452,7 @@ function nachStand(neu) {
   if (neu.phase === 'ende' && alt && alt.phase !== 'ende' && Z.spotify) pl.pausieren(modus()).catch(() => {});
   wachHalten(neu.phase === 'runde' || neu.phase === 'aufloesung');
   render();
+  if (neu.spotify && modus() === 'connect' && geraete == null) geraeteHolen();
 }
 
 setInterval(() => {
@@ -449,6 +484,7 @@ const einstSetzen = (k, v) => senden({ a: 'einst', einst: { ...Z.einst, [k]: v }
 app.addEventListener('change', (e) => {
   const t = e.target;
   if (t.dataset.f === 'einst') einstSetzen(t.dataset.k, t.checked);
+  else if (t.id === 'geraet') { pl.geraetMerken(t.value || null); spielFehler = ''; render(); }
 });
 
 app.addEventListener('click', async (e) => {
@@ -462,8 +498,14 @@ app.addEventListener('click', async (e) => {
   }
   switch (a) {
     case 'ton': render(); return;
+    case 'tonmodus':
+      E.modus = b.dataset.v; schreiben('zeitstrahl-setup', E);
+      if (modus() === 'connect') { tonAn = true; if (geraete == null) geraeteHolen(); } else tonAn = false;
+      render(); return;
+    case 'geraete': spielFehler = ''; geraeteHolen(); return;
     case 'start': tonAn = tonAn || !Z.spotify || modus() !== 'sdk'; senden({ a: 'start' }); return;
     case 'einst': einstSetzen(b.dataset.k, +b.dataset.v); return;
+    case 'design': designSetzen(b.dataset.skinWahl, true); einstSetzen('design', b.dataset.skinWahl); return;
     case 'auto':
       if (Z.phase === 'aufloesung' && Z.einst.autoWeiter) weiterAus = Z.runde?.nr + '|aufloesung';
       senden({ a: 'auto' });

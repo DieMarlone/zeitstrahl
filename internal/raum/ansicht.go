@@ -285,7 +285,7 @@ func (m *Manager) spielerAnsicht(e *eintrag, id string) map[string]any {
 	ich := map[string]any{"id": p.ID, "name": p.Name, "punkte": p.Punkte, "bonus": p.Bonus, "tok": p.Tok, "platz": pl[p.ID], "karten": r.zeitstrahl(p)}
 	v := map[string]any{
 		"typ": "zustand", "rolle": "spieler", "code": r.Code, "phase": r.Phase,
-		"einst":   Einstellungen{Modus: r.Einst.Modus, Runden: r.Einst.Runden, Punktziel: r.Einst.Punktziel, Ziel: r.Einst.Ziel, Zeit: r.Einst.Zeit},
+		"einst":   Einstellungen{Modus: r.Einst.Modus, Runden: r.Einst.Runden, Punktziel: r.Einst.Punktziel, Ziel: r.Einst.Ziel, Zeit: r.Einst.Zeit, Design: r.Einst.Design},
 		"jahrMin": r.JahrMin, "jahrMax": r.JahrMax, "ich": ich, "spieler": m.spielerListe(e),
 	}
 	if rd := m.rundeBasis(e); rd != nil {

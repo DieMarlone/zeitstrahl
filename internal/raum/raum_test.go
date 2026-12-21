@@ -526,3 +526,42 @@ func TestBuzzerTimerImManager(t *testing.T) {
 		t.Fatal("Buzzer-Ansicht fehlt")
 	}
 }
+
+func TestDesignNormalisieren(t *testing.T) {
+	for ein, aus := range map[string]string{"": "platte", "kassette": "kassette", "disco": "disco", "<script>": "platte"} {
+		if got := Normalisieren(Einstellungen{Design: ein}).Design; got != aus {
+			t.Errorf("Design %q: %q, erwartet %q", ein, got, aus)
+		}
+	}
+}
+
+func TestLaufendesSpiel(t *testing.T) {
+	m := NeuerManager(&memSpeicher{m: map[string][]byte{}}, Hooks{})
+	if _, _, ok := m.Laufend(); ok {
+		t.Fatal("ohne Raum läuft nichts")
+	}
+	code, _ := m.Erstellen("h", Einstellungen{Modus: ModusAlle}, testSongs(20), false)
+	if _, _, ok := m.Laufend(); ok {
+		t.Fatal("leere Lobby blockiert nicht")
+	}
+	m.Beitreten(code, "Anna", "")
+	m.Beitreten(code, "Ben", "")
+	host := &Client{Rolle: "host", Senden: make(chan []byte, 64)}
+	weg, _ := m.Verbinden(code, host)
+	if err := m.Bearbeiten(code, host, Nachricht{A: "start"}); err != nil {
+		t.Fatal(err)
+	}
+	weg()
+	if l, h, ok := m.Laufend(); !ok || l.Code != code || h != "h" {
+		t.Fatalf("laufendes Spiel zählt kurz auch ohne Verbindung: %+v %q %v", l, h, ok)
+	}
+	spaeter := time.Now().Add(Ruhezeit + time.Minute)
+	m.jetzt = func() time.Time { return spaeter }
+	if _, _, ok := m.Laufend(); ok {
+		t.Fatal("verlassener Raum blockiert nicht")
+	}
+	m.Verbinden(code, &Client{Rolle: "host", Senden: make(chan []byte, 64)})
+	if _, _, ok := m.Laufend(); !ok {
+		t.Fatal("mit verbundenem Host läuft der Raum")
+	}
+}
