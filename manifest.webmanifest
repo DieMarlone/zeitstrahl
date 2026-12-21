@@ -1,0 +1,16 @@
+{
+  "name": "Zeitstrahl",
+  "short_name": "Zeitstrahl",
+  "description": "Musik-Partyspiel: Song hören, Jahr schätzen, einsortieren.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffd23f",
+  "theme_color": "#ffd23f",
+  "lang": "de",
+  "icons": [
+    { "src": "/css/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/css/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/css/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

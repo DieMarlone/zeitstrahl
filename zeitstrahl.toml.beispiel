@@ -1,0 +1,24 @@
+# Neben die Binary legen und in zeitstrahl.toml umbenennen. Alles optional.
+# Reihenfolge: diese Datei → Umgebungsvariablen ZEITSTRAHL_* → Kommandozeile.
+
+# portable: Laptop/LAN, ohne Passwort. server: Dauerbetrieb/online, Spielleitung braucht Passwort.
+modus = "portable"
+port = 8080
+# bind = "127.0.0.1"        # nur lokal, z. B. hinter Nginx
+# daten = "/var/lib/zeitstrahl"
+
+# Client-ID der eigenen Spotify-App (developer.spotify.com). Kein Secret nötig.
+# spotify_client_id = ""
+
+# Nur für modus = "server". Leer = beim Start zufällig erzeugen und in der Konsole anzeigen.
+# passwort = ""
+
+# Hinter einem Reverse Proxy:
+# public_url = "https://kino.example.de"
+# trusted_proxy = true
+
+# Kontakt im User-Agent für MusicBrainz (empfohlen, URL oder Mail)
+# musicbrainz_kontakt = ""
+
+# Statistik nach so vielen Tagen löschen, 0 = nie
+# statistik_tage = 0

@@ -1,0 +1,23 @@
+# /etc/systemd/system/zeitstrahl.service
+# Binary nach /opt/zeitstrahl/zeitstrahl, Benutzer: useradd -r -s /usr/sbin/nologin -d /opt/zeitstrahl zeitstrahl
+[Unit]
+Description=Zeitstrahl Musik-Partyspiel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=zeitstrahl
+Group=zeitstrahl
+WorkingDirectory=/opt/zeitstrahl
+ExecStart=/opt/zeitstrahl/zeitstrahl --modus server --bind 127.0.0.1 --port 8090 --daten /opt/zeitstrahl/daten --trusted-proxy --kein-browser
+# Client-ID, Passwort und public_url am besten in /opt/zeitstrahl/zeitstrahl.toml
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/zeitstrahl/daten
+
+[Install]
+WantedBy=multi-user.target
