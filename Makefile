@@ -24,13 +24,7 @@ release: test
 
 # GitHub-Release anlegen, daraus holen sich laufende Installationen ihr Update. Notizen: NOTIZEN="- Neu: …"
 veroeffentlichen: release
-	gh release create v$(VERSION) dist/zeitstrahl-*-* dist/Zeitstrahl-Setup-* dist/SHA256SUMS \
-		--title "Zeitstrahl $(VERSION)" --notes "$(NOTIZEN)"
-
-test:
-	$(GO) vet ./...
-	$(GO) test ./...
-	node --test
-
-run:
-	$(GO) run . --web-dir . --kein-browser
+	@if command -v gh >/dev/null; then \
+		gh release create v$(VERSION) dist/zeitstrahl-*-* dist/Zeitstrahl-Setup-* dist/SHA256SUMS \
+			--title "Zeitstrahl $(VERSION)" --notes "$(NOTIZEN)"; \
+	else ./release.sh $(VERSION) "$(NOTIZEN)"; fi

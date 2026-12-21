@@ -26,7 +26,7 @@ Die Startseite zeigt am Server-Rechner an, wenn es eine neue Version gibt („Je
 
 Die Quelle steht in `update_quelle` (`zeitstrahl.toml`) bzw. `--update-quelle`. `aus` schaltet die Suche ab. Mitspieler am Handy sehen davon nichts.
 
-Neue Version veröffentlichen (braucht `gh`):
+Neue Version veröffentlichen (mit `gh`, sonst fragt `release.sh` nach einem GitHub-Token mit „Contents: Read and write“):
 
 ```
 make veroeffentlichen VERSION=2026.12.24 NOTIZEN="- Neu: Teams-Modus"
