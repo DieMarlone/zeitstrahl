@@ -28,3 +28,11 @@ veroeffentlichen: release
 		gh release create v$(VERSION) dist/zeitstrahl-*-* dist/Zeitstrahl-Setup-* dist/SHA256SUMS \
 			--title "Zeitstrahl $(VERSION)" --notes "$(NOTIZEN)"; \
 	else ./release.sh $(VERSION) "$(NOTIZEN)"; fi
+
+test:
+	$(GO) vet ./...
+	$(GO) test ./...
+	node --test
+
+run:
+	$(GO) run . --web-dir . --kein-browser
