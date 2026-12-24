@@ -271,7 +271,7 @@ func (d *Dienst) MeinePlaylists(ctx context.Context, host string) ([]Playlist, e
 // ---------- Korrekturen ----------
 
 func (d *Dienst) KorrekturenAnwenden(songs []modell.Song) []modell.Song {
-	k := d.Store.Korrekturen()
+	k, texte := d.Store.Korrekturen(), d.Store.KorrekturTexte()
 	out := make([]modell.Song, 0, len(songs))
 	for _, s := range songs {
 		kr, ok := k[s.Schluessel()]
@@ -280,6 +280,17 @@ func (d *Dienst) KorrekturenAnwenden(songs []modell.Song) []modell.Song {
 		}
 		if ok && kr.Jahr != nil {
 			s.Y, s.Status = kr.Jahr, "manuell"
+		}
+		if s.URI == "" {
+			s.K = s.Schluessel()
+		}
+		if t, ok := texte[s.Schluessel()]; ok {
+			if t.Titel != "" {
+				s.T = t.Titel
+			}
+			if t.Interpret != "" {
+				s.A = t.Interpret
+			}
 		}
 		out = append(out, s)
 	}
@@ -363,7 +374,7 @@ func (d *Dienst) SpielSongs(host string, sprachen map[string]bool, deckIDs []str
 		i, doppelt := platz[k]
 		if !doppelt {
 			platz[k], manuell[k] = len(out), s.Status == "manuell"
-			out = append(out, modell.Song{URI: s.URI, T: s.T, A: s.A, Y: s.Y, Datei: s.Datei})
+			out = append(out, modell.Song{URI: s.URI, T: s.T, A: s.A, Y: s.Y, Datei: s.Datei, K: s.K})
 			continue
 		}
 		// Von mehreren Fassungen zählt das früheste Jahr, ein von Hand korrigiertes geht vor

@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS hosts (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAUL
 CREATE TABLE IF NOT EXISTS sitzungen (id TEXT PRIMARY KEY, host TEXT NOT NULL, erstellt INTEGER NOT NULL, zuletzt INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS decks (host TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, quelle TEXT NOT NULL, songs TEXT NOT NULL, importiert INTEGER NOT NULL, PRIMARY KEY (host, id));
 CREATE TABLE IF NOT EXISTS korrekturen (schluessel TEXT PRIMARY KEY, jahr INTEGER, weg INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS korrektur_texte (schluessel TEXT PRIMARY KEY, titel TEXT NOT NULL, interpret TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS mb_cache (schluessel TEXT PRIMARY KEY, jahr INTEGER, zeit INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS uri_cache (schluessel TEXT PRIMARY KEY, uri TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS raeume (code TEXT PRIMARY KEY, zustand TEXT NOT NULL, zuletzt INTEGER NOT NULL);
@@ -270,6 +271,36 @@ func (s *Store) DeckLoeschen(host, id string) error {
 type Korrektur struct {
 	Jahr *int
 	Weg  bool
+}
+
+type Texte struct{ Titel, Interpret string }
+
+func (s *Store) KorrekturTexte() map[string]Texte {
+	out := map[string]Texte{}
+	rows, err := s.db.Query(`SELECT schluessel,titel,interpret FROM korrektur_texte`)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k string
+		var t Texte
+		if rows.Scan(&k, &t.Titel, &t.Interpret) == nil {
+			out[k] = t
+		}
+	}
+	return out
+}
+
+// KorrekturTexteSetzen: ein leeres Feld heißt, dass das Original gilt
+func (s *Store) KorrekturTexteSetzen(schluessel string, t Texte) error {
+	if t == (Texte{}) {
+		_, err := s.db.Exec(`DELETE FROM korrektur_texte WHERE schluessel=?`, schluessel)
+		return err
+	}
+	_, err := s.db.Exec(`INSERT INTO korrektur_texte(schluessel,titel,interpret) VALUES(?,?,?)
+		ON CONFLICT(schluessel) DO UPDATE SET titel=excluded.titel, interpret=excluded.interpret`, schluessel, t.Titel, t.Interpret)
+	return err
 }
 
 func (s *Store) Korrekturen() map[string]Korrektur {

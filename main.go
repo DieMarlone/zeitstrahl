@@ -156,7 +156,10 @@ func starten() error {
 		URIFuer: func(ctx context.Context, host string, s modell.Song) (string, error) {
 			return md.URIFuer(ctx, srv.Konto(host), s)
 		},
-		Korrektur: func(host string, s modell.Song, jahr int) {
+		Korrektur: func(host string, s modell.Song, jahr int, texte bool) {
+			if texte {
+				st.KorrekturTexteSetzen(s.Schluessel(), store.Texte{Titel: s.T, Interpret: s.A})
+			}
 			md.SongAendern(srv.Konto(host), s.Schluessel(), &jahr, false)
 		},
 		SpielSpeichern: func(r *raum.Raum) (int64, error) { return st.SpielSpeichern(server.SpielDaten(r)) },

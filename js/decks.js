@@ -2,7 +2,7 @@
 import { api } from './ui.js';
 
 export const ladeDecks = () => api('/api/decks');
-export const deckMitSongs = (id) => api('/api/decks/' + encodeURIComponent(id));
+export const deckMitSongs = (id) => id === 'klassiker' ? api('/api/klassiker') : api('/api/decks/' + encodeURIComponent(id));
 export const playlistImportieren = (eingabe) => api('/api/import', { method: 'POST', body: { eingabe } });
 export const meinePlaylists = () => api('/api/playlists');
 export const deckLoeschen = (id) => api('/api/decks/' + encodeURIComponent(id), { method: 'DELETE' });

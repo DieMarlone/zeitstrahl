@@ -14,6 +14,7 @@ type Song struct {
 	Status string `json:"status,omitempty"` // "" = ungeprüft, ok, unsicher, unbekannt, manuell
 	L      string `json:"l,omitempty"`      // Sprache im Klassiker-Deck
 	Datei  string `json:"datei,omitempty"`  // später: lokale Musikdatei
+	K      string `json:"k,omitempty"`      // Schlüssel von vor einer Korrektur an Titel oder Interpret
 	Aus    bool   `json:"aus,omitempty"`    // im Deck abgewählt, spielt nicht mit
 }
 
@@ -32,6 +33,9 @@ func IntP(n int) *int { return &n }
 func (s Song) Schluessel() string {
 	if s.URI != "" {
 		return s.URI
+	}
+	if s.K != "" {
+		return s.K
 	}
 	return s.A + "|" + s.T
 }

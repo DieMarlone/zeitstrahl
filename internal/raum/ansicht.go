@@ -22,7 +22,6 @@ type spielerV struct {
 	Name      string `json:"name"`
 	Punkte    int    `json:"punkte"`
 	Karten    int    `json:"karten"`
-	Bonus     int    `json:"bonus"`
 	Tok       int    `json:"tok"`
 	Farbe     int    `json:"farbe"` // Platz in der Beitrittsreihenfolge, für eindeutige Farben
 	Abgegeben bool   `json:"abgegeben"`
@@ -139,7 +138,7 @@ func (m *Manager) spielerListe(e *eintrag) []spielerV {
 		farbe[p.ID] = i
 	}
 	for _, p := range r.Rangliste() {
-		v := spielerV{Farbe: farbe[p.ID], ID: p.ID, Name: p.Name, Punkte: p.Punkte, Karten: len(p.Karten), Bonus: p.Bonus, Tok: p.Tok, Online: m.online(e, p.ID), Platz: pl[p.ID]}
+		v := spielerV{Farbe: farbe[p.ID], ID: p.ID, Name: p.Name, Punkte: p.Punkte, Karten: len(p.Karten), Tok: p.Tok, Online: m.online(e, p.ID), Platz: pl[p.ID]}
 		if r.Runde != nil && r.Phase == PhaseRunde {
 			_, v.Abgegeben = r.Runde.Tipps[p.ID]
 		}
@@ -315,7 +314,7 @@ func (m *Manager) spielerAnsicht(e *eintrag, id string) map[string]any {
 		return map[string]any{"typ": "entfernt"}
 	}
 	pl := r.Plaetze()
-	ich := map[string]any{"id": p.ID, "name": p.Name, "punkte": p.Punkte, "bonus": p.Bonus, "tok": p.Tok, "platz": pl[p.ID], "karten": r.zeitstrahl(p)}
+	ich := map[string]any{"id": p.ID, "name": p.Name, "punkte": p.Punkte, "tok": p.Tok, "platz": pl[p.ID], "karten": r.zeitstrahl(p)}
 	v := map[string]any{
 		"typ": "zustand", "rolle": "spieler", "code": r.Code, "phase": r.Phase,
 		"einst":   Einstellungen{Modus: r.Einst.Modus, Runden: r.Einst.Runden, Punktziel: r.Einst.Punktziel, Ziel: r.Einst.Ziel, Zeit: r.Einst.Zeit, Design: r.Einst.Design},

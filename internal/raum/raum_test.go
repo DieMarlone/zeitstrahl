@@ -658,3 +658,46 @@ func TestNaechsterSongWirdVorgeladen(t *testing.T) {
 		t.Errorf("vorgeladen %s, gespielt %s", vorab, ist)
 	}
 }
+
+func TestTitelKorrigieren(t *testing.T) {
+	var schluessel string
+	var texte bool
+	m := NeuerManager(&memSpeicher{m: map[string][]byte{}}, Hooks{Korrektur: func(_ string, s modell.Song, _ int, tx bool) {
+		schluessel, texte = s.Schluessel(), tx
+	}})
+	songs := testSongs(20)
+	for i := range songs {
+		songs[i].URI = ""
+	}
+	code, _ := m.Erstellen("h", Einstellungen{}, songs, false)
+	pid, _, _ := m.Beitreten(code, "Anna", "")
+	host := &Client{Rolle: "host"}
+	m.Bearbeiten(code, host, Nachricht{A: "start"})
+	r := m.hole(code).r
+	s := r.Songs[r.Runde.Song]
+	alt := s.Schluessel()
+	k := Nachricht{A: "korrektur", Jahr: s.Y, Titel: "Bohemian Rhapsody", Interpret: ""}
+	if m.Bearbeiten(code, host, k) == nil {
+		t.Fatal("Korrektur vor dem Auflösen")
+	}
+	m.Bearbeiten(code, &Client{Rolle: "spieler", SpielerID: pid}, Nachricht{A: "tipp", Jahr: s.Y, Titel: "bohemian rhapsody"})
+	p := r.SpielerMitID(pid)
+	vorher := p.Punkte
+	if m.Bearbeiten(code, &Client{Rolle: "spieler", SpielerID: pid}, k) == nil {
+		t.Fatal("Spieler darf nicht korrigieren")
+	}
+	if err := m.Bearbeiten(code, host, k); err != nil {
+		t.Fatal(err)
+	}
+	if p.Punkte != vorher+TitelPunkte {
+		t.Errorf("Punkte %d statt %d", p.Punkte, vorher+TitelPunkte)
+	}
+	if neu := r.Songs[r.Runde.Song]; neu.T != "Bohemian Rhapsody" || neu.A != s.A || neu.Schluessel() != alt || schluessel != alt || !texte {
+		t.Errorf("Song %+v, Schlüssel %q statt %q", neu, schluessel, alt)
+	}
+	k.Jahr = modell.IntP(1975)
+	m.Bearbeiten(code, host, k)
+	if schluessel != alt || texte {
+		t.Error("zweite Korrektur nur am Jahr")
+	}
+}

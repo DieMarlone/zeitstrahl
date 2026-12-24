@@ -96,7 +96,7 @@ Alle spielen gleichzeitig, jeder am eigenen Handy. Ein gemeinsamer Bildschirm (L
   - Titel richtig: +3, Interpret richtig: +3 (Abgleich tolerant: Groß/Klein, Sonderzeichen, „The“, Klammerzusätze wie „Remastered“, kleine Tippfehler)
   - Optional: Zeitbonus für schnelle Abgabe (aus als Standard)
 - **F-37** Spielende nach N Runden (10/15/20/30) oder Punktziel. Spielleiter kann jederzeit beenden.
-- **F-38** Spielleiter-Funktionen: Runde überspringen, Song wiederholen, Spieler entfernen, Jahr nachträglich korrigieren (dann Punkte neu berechnen und Korrektur dauerhaft speichern).
+- **F-38** Spielleiter-Funktionen: Runde überspringen, Song wiederholen, Spieler entfernen, Jahr, Titel und Interpret nach dem Auflösen korrigieren (dann Punkte neu berechnen und Korrektur dauerhaft speichern). Dasselbe geht vor dem Spiel in der Songliste, auch für die Klassiker.
 - **F-39** Variante „Zeitstrahl parallel“ (zweite Stufe): Jeder hat einen eigenen Zeitstrahl wie im Klassik-Modus und sortiert gleichzeitig ein. Richtig → Karte. Gleiche Siegbedingung wie Klassik.
 
 **Statistiken**

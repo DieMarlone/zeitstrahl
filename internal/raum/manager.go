@@ -26,8 +26,8 @@ type Speicher interface {
 type Hooks struct {
 	// URIFuer löst einen Song in eine Spotify-URI auf, im Namen des Hosts
 	URIFuer func(ctx context.Context, host string, s modell.Song) (string, error)
-	// Korrektur speichert ein von Hand korrigiertes Jahr dauerhaft
-	Korrektur func(host string, s modell.Song, jahr int)
+	// Korrektur speichert Jahr und, wenn texte gesetzt ist, auch Titel und Interpret dauerhaft
+	Korrektur func(host string, s modell.Song, jahr int, texte bool)
 	// SpielSpeichern legt das fertige Spiel in der Statistik ab
 	SpielSpeichern func(r *Raum) (int64, error)
 }
@@ -367,11 +367,14 @@ func (m *Manager) Bearbeiten(code string, c *Client, n Nachricht) error {
 			err = r.Gelten(n.ID, jetzt)
 		case "auto":
 			r.Einst.AutoWeiter = !r.Einst.AutoWeiter
-		case "jahr":
+		case "korrektur":
 			if n.Jahr == nil {
 				err = ErrPhase
-			} else if err = r.JahrKorrigieren(*n.Jahr); err == nil && m.hooks.Korrektur != nil {
-				m.hooks.Korrektur(r.Host, r.Songs[r.Runde.Song], *n.Jahr)
+			} else {
+				var texte bool
+				if texte, err = r.Korrigieren(*n.Jahr, n.Titel, n.Interpret); err == nil && m.hooks.Korrektur != nil {
+					m.hooks.Korrektur(r.Host, r.Songs[r.Runde.Song], *n.Jahr, texte)
+				}
 			}
 		case "beenden":
 			if r.Phase == PhaseLobby || r.Phase == PhaseEnde {

@@ -4,7 +4,7 @@ import * as sp from './spotify.js';
 import * as pl from './player.js';
 import * as D from './decks.js';
 import { KLASSIKER } from './songs.js';
-import { esc, lesen, schreiben, farbe, vinyl, icoPlay, icoPause, icoVorn, cover, szene, api, GRAFIK, installHinweis, designSetzen, designWahl, gemerktesDesign } from './ui.js';
+import { esc, lesen, schreiben, farbe, vinyl, icoPlay, icoPause, icoVorn, cover, szene, korrekturForm, korrekturWerte, api, GRAFIK, installHinweis, designSetzen, designWahl, gemerktesDesign } from './ui.js';
 
 const SPIEL_KEY = 'zeitstrahl-spiel';
 const SETUP_KEY = 'zeitstrahl-setup';
@@ -352,7 +352,7 @@ function vRaumEinstellungen() {
   }
   return `<div class="box"><label style="margin-top:0" for="pziel">Karten zum Sieg</label><select id="pziel">${optionen(G.ZIELE, E.pziel)}</select>
   <label for="zeit">Zeit pro Runde</label><select id="zeit">${optionen([0, 20, 30, 45, 60], E.zeit, zeit)}</select>
-  <p class="mute small">Richtig einsortiert: Karte. Titel und Interpret gewusst: Bonuspunkt, der bei Gleichstand entscheidet.</p></div>`;
+  <p class="mute small">Richtig einsortiert: Karte behalten. Wer zuerst genug hat, gewinnt.</p></div>`;
 }
 
 function vEinrichten() {
@@ -366,6 +366,7 @@ function vEinrichten() {
   <div class="box"><label style="margin-top:0">Songs</label>
   <div class="row"><button data-a="sprache" data-l="en" class="${E.sprachen.en ? 'pri' : ''}">Klassiker International</button><button data-a="sprache" data-l="de" class="${E.sprachen.de ? 'pri' : ''}">Klassiker Deutsch</button></div>
   <p class="mute small">${anzahlKl} eingebaute Songs von 1957 bis 2024.</p>
+  ${istHost() ? `<button class="full" data-a="klassikerListe">${U.sicher === 'klassiker' ? 'Wirklich? Zeigt alle Titel!' : 'Klassiker korrigieren (Spoiler!)'}</button>` : ''}
   ${decks.length ? `<div style="margin-top:10px">${decks.map(deckZeile).join('')}</div>` : ''}
   ${istHost() ? `<button class="full" style="margin-top:10px" data-a="decks" ${angemeldet() ? '' : 'disabled'}>${decks.length ? 'Playlists verwalten' : 'Eigene Playlist laden'}</button>
   ${angemeldet() ? '' : '<p class="mute small">Für eigene Playlists erst bei Spotify anmelden.</p>'}` : ''}</div>
@@ -427,21 +428,28 @@ function vDecks() {
 }
 
 // Nur für die Spielleitung vor dem Spiel: Jahre korrigieren, Songs rauswerfen
+const sk = (s) => s.uri || s.k;
 function vListe() {
   const d = U.liste;
   if (!d) return '<p class="mute">Lade …</p>';
   const rang = { unsicher: 0, unbekannt: 1 };
   const songs = d.songs.slice().sort((x, y) => (rang[x.status] ?? 2) - (rang[y.status] ?? 2) || (x.y || 0) - (y.y || 0));
   const an = d.songs.filter((s) => !s.aus).length;
+  const fest = d.id === 'klassiker';
   return `<div class="top"><h2>${esc(d.name)}</h2><button data-a="zurueckDecks">Fertig</button></div>
-  <div class="status" style="margin:8px 0"><b>${an} von ${d.songs.length} ausgewählt</b>
+  ${meldungen()}
+  ${fest ? '<p class="mute small">Jahr antippen und ändern, mit ✎ Titel und Interpret. Gilt für alle künftigen Spiele.</p>' : `<div class="status" style="margin:8px 0"><b>${an} von ${d.songs.length} ausgewählt</b>
   <div class="row" style="flex:0 1 auto"><button data-a="alleAn" style="min-height:40px;font-size:14px">Alle an</button><button data-a="alleAus" style="min-height:40px;font-size:14px">Alle aus</button></div></div>
-  <p class="mute small">Haken weg: Song spielt in diesem Deck nicht mit. Unsichere Jahre stehen oben, Jahr antippen und ändern. × wirft den Song überall raus. Alles bleibt auch beim nächsten Import gespeichert.</p>
-  <div class="liste">${songs.map((s) => `<div class="zeile mitwahl ${s.status === 'unsicher' ? 'unsicher' : ''} ${s.aus ? 'aus' : ''}">
-    <input type="checkbox" class="wahlbox" data-f="aus" data-uri="${esc(s.uri)}" ${s.aus ? '' : 'checked'} aria-label="Song mitspielen lassen">
-    <input type="number" inputmode="numeric" min="1900" max="2099" value="${s.y ?? ''}" data-f="jahr" data-uri="${esc(s.uri)}" aria-label="Jahr">
-    <div><b>${esc(s.t)}</b><span>${esc(s.a)}</span><br><span>Spotify ${s.sy ?? '?'} · ${s.pq === 'itunes' ? 'iTunes' : 'MusicBrainz'} ${s.mby ?? (s.status ? '–' : 'ungeprüft')}</span>${s.status === 'unsicher' ? '<span class="marke">unsicher</span>' : s.status === 'manuell' ? '<span class="marke grau">von Hand</span>' : s.status === 'unbekannt' ? '<span class="marke grau">nicht gefunden</span>' : ''}</div>
-    <button data-a="songWeg" data-uri="${esc(s.uri)}" aria-label="Song entfernen">×</button></div>`).join('')}</div>`;
+  <p class="mute small">Haken weg: Song spielt in diesem Deck nicht mit. Unsichere Jahre stehen oben, Jahr antippen und ändern, mit ✎ Titel und Interpret. × wirft den Song überall raus. Alles bleibt auch beim nächsten Import gespeichert.</p>`}
+  <div class="liste">${songs.map((s) => `<div class="zeile ${fest ? '' : 'mitwahl'} ${s.status === 'unsicher' ? 'unsicher' : ''} ${s.aus ? 'aus' : ''}">
+    ${fest ? '' : `<input type="checkbox" class="wahlbox" data-f="aus" data-uri="${esc(s.uri)}" ${s.aus ? '' : 'checked'} aria-label="Song mitspielen lassen">`}
+    <input type="number" inputmode="numeric" min="1900" max="2099" value="${s.y ?? ''}" data-f="jahr" data-uri="${esc(sk(s))}" aria-label="Jahr">
+    <div><b>${esc(s.t)}</b><span>${esc(s.a)}</span>${fest ? '' : `<br><span>Spotify ${s.sy ?? '?'} · ${s.pq === 'itunes' ? 'iTunes' : 'MusicBrainz'} ${s.mby ?? (s.status ? '–' : 'ungeprüft')}</span>`}${s.status === 'unsicher' ? '<span class="marke">unsicher</span>' : s.status === 'manuell' ? '<span class="marke grau">von Hand</span>' : s.status === 'unbekannt' ? '<span class="marke grau">nicht gefunden</span>' : ''}</div>
+    <div class="knoepfe"><button data-a="textAuf" data-uri="${esc(sk(s))}" aria-label="Titel und Interpret ändern" aria-expanded="${U.bearbeiten === sk(s)}">✎</button>
+    ${fest ? '' : `<button data-a="songWeg" data-uri="${esc(s.uri)}" aria-label="Song entfernen">×</button>`}</div>
+    ${U.bearbeiten === sk(s) ? `<div class="texte"><label for="bt">Titel</label><input id="bt" maxlength="200" autocomplete="off" value="${esc(s.t)}">
+      <label for="ba">Interpret</label><input id="ba" maxlength="200" autocomplete="off" value="${esc(s.a)}">
+      <p class="mute">Leer lassen holt das Original zurück.</p><button class="pri" data-a="textSpeichern" data-uri="${esc(sk(s))}">Speichern</button></div>` : ''}</div>`).join('')}</div>`;
 }
 
 // ---------- Spiel (Klassik) ----------
@@ -489,7 +497,8 @@ function vAufgeloest() {
   ${S.ch.length ? `<p class="mute small" style="text-align:center">Widerspruch: ${S.ch.map((c) => esc(S.players[c.p].n) + (c.p === S.got ? ' (richtig)' : ' (Token weg)')).join(', ')}</p>` : ''}
   <button class="full ${S.knew ? 'pri' : ''}" data-a="gewusst">${S.knew ? 'Titel & Interpret gewusst: +1 Token' : 'Titel & Interpret gewusst?'}</button>
   <button class="pri full" style="margin-top:10px" data-a="weiter">${G.gewinner(S) >= 0 ? 'Zum Sieg' : 'Weiter: ' + esc(S.players[(S.cur + 1) % S.players.length].n)}</button>
-  <h2 style="margin-top:20px;font-size:20px">Zeitstrahl von ${esc(p.n)}</h2><div class="tl">${G.sortiert(S, p).map(karteK).join('')}</div>`;
+  <h2 style="margin-top:20px;font-size:20px">Zeitstrahl von ${esc(p.n)}</h2><div class="tl">${G.sortiert(S, p).map(karteK).join('')}</div>
+  ${korrekturForm(s)}`;
 }
 
 function vSieg() {
@@ -657,7 +666,7 @@ async function songAendern(uri, aenderung) {
     await D.korrigieren(uri, aenderung);
     if (U.liste) {
       if (aenderung.weg) U.liste.songs = U.liste.songs.filter((s) => s.uri !== uri);
-      else for (const s of U.liste.songs) if (s.uri === uri) Object.assign(s, { y: aenderung.jahr, status: 'manuell' });
+      else for (const s of U.liste.songs) if (sk(s) === uri) Object.assign(s, { y: aenderung.jahr, status: 'manuell' });
     }
   } catch (e) { U.fehler = e.message; }
   render();
@@ -702,7 +711,7 @@ app.addEventListener('click', async (e) => {
   if (!b || b.disabled) return;
   const a = b.dataset.a, i = +b.dataset.i, id = b.dataset.id;
   if (a !== 'ende') U.endeSicher = false;
-  if (a !== 'liste' && a !== 'loeschen') U.sicher = null;
+  if (a !== 'liste' && a !== 'loeschen' && a !== 'klassikerListe') U.sicher = null;
 
   switch (a) {
     // Einrichtung
@@ -772,7 +781,31 @@ app.addEventListener('click', async (e) => {
     case 'loeschen':
       if (U.sicher !== 'weg' + id) { U.sicher = 'weg' + id; break; }
       U.sicher = null; await D.deckLoeschen(id).catch(() => {}); E.decks = E.decks.filter((x) => x !== id); sichernSetup(); decksLaden(); break;
-    case 'zurueckDecks': ansicht = 'decks'; U.liste = null; decksLaden(); break;
+    case 'klassikerListe':
+      if (U.sicher !== 'klassiker') { U.sicher = 'klassiker'; break; }
+      U.sicher = null; U.liste = null; U.bearbeiten = null; ansicht = 'liste'; render();
+      try { U.liste = await D.deckMitSongs('klassiker'); } catch (err) { U.fehler = err.message; ansicht = 'setup'; }
+      break;
+    case 'textAuf': U.bearbeiten = U.bearbeiten === b.dataset.uri ? null : b.dataset.uri; break;
+    case 'textSpeichern':
+      try {
+        await D.korrigieren(b.dataset.uri, { titel: document.getElementById('bt').value, interpret: document.getElementById('ba').value });
+        U.liste = await D.deckMitSongs(U.liste.id);
+        U.bearbeiten = null; U.fehler = '';
+      } catch (err) { U.fehler = err.message; }
+      break;
+    case 'korrektur': {
+      const k = korrekturWerte();
+      const s = S.songs[S.song];
+      if (!k) return;
+      try {
+        await D.korrigieren(s.k || s.uri || s.a + '|' + s.t, k);
+      } catch (err) { b.textContent = err.message; return; }
+      G.korrigieren(S, k.jahr);
+      s.t = k.titel || s.t; s.a = k.interpret || s.a;
+      sichernSpiel(); break;
+    }
+    case 'zurueckDecks': ansicht = U.liste?.id === 'klassiker' ? 'setup' : 'decks'; U.bearbeiten = null; U.liste = null; decksLaden(); break;
     case 'songWeg': songAendern(b.dataset.uri, { weg: true }); return;
     case 'alleAn': auswahl('', true); return;
     case 'alleAus': auswahl('', false); return;

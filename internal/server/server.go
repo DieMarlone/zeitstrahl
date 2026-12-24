@@ -77,6 +77,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/decks", s.decks)
 	mux.HandleFunc("GET /api/decks/{id}", s.deck)
+	mux.HandleFunc("GET /api/klassiker", s.klassiker)
 	mux.HandleFunc("DELETE /api/decks/{id}", s.deckLoeschen)
 	mux.HandleFunc("POST /api/decks/{id}/pruefen", s.deckPruefen)
 	mux.HandleFunc("POST /api/decks/{id}/auswahl", s.deckAuswahl)
@@ -439,6 +440,14 @@ func (s *Server) deck(w http.ResponseWriter, r *http.Request) {
 	jsonAntwort(w, 200, d)
 }
 
+// Eingebaute Klassiker als Liste zum Korrigieren, ebenfalls Spoiler
+func (s *Server) klassiker(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.mussKonto(w, r); !ok {
+		return
+	}
+	jsonAntwort(w, 200, modell.Deck{ID: "klassiker", Name: "Klassiker", Songs: s.musik.KorrekturenAnwenden(s.musik.Klassiker)})
+}
+
 func (s *Server) deckLoeschen(w http.ResponseWriter, r *http.Request) {
 	h, ok := s.mussKonto(w, r)
 	if !ok {
@@ -520,10 +529,28 @@ func (s *Server) korrektur(w http.ResponseWriter, r *http.Request) {
 		Schluessel string `json:"schluessel"`
 		Jahr       *int   `json:"jahr"`
 		Weg        bool   `json:"weg"`
+		// Beide gesetzt: Titel und Interpret ändern, leer = Original
+		Titel     *string `json:"titel"`
+		Interpret *string `json:"interpret"`
 	}
 	if lesenJSON(r, &d) != nil || d.Schluessel == "" || (d.Jahr != nil && (*d.Jahr < 1900 || *d.Jahr > 2099)) {
 		fehler(w, 400, "Ungültige Korrektur.")
 		return
+	}
+	if d.Titel != nil && d.Interpret != nil {
+		t := store.Texte{Titel: strings.TrimSpace(*d.Titel), Interpret: strings.TrimSpace(*d.Interpret)}
+		if len([]rune(t.Titel)) > 200 || len([]rune(t.Interpret)) > 200 {
+			fehler(w, 400, "Titel oder Interpret ist zu lang.")
+			return
+		}
+		if err := s.st.KorrekturTexteSetzen(d.Schluessel, t); err != nil {
+			fehler(w, 500, "Speichern hat nicht geklappt.")
+			return
+		}
+		if d.Jahr == nil && !d.Weg {
+			jsonAntwort(w, 200, map[string]bool{"ok": true})
+			return
+		}
 	}
 	if err := s.musik.SongAendern(h, d.Schluessel, d.Jahr, d.Weg); err != nil {
 		fehler(w, 500, "Speichern hat nicht geklappt.")

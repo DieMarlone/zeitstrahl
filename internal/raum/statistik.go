@@ -66,9 +66,6 @@ func (r *Raum) Statistik() *SpielStatistik {
 
 	for _, p := range r.Rangliste() {
 		s := SpielerStat{ID: p.ID, Name: p.Name, Platz: plaetze[p.ID], Punkte: p.Punkte, Karten: len(p.Karten)}
-		if r.MitKarten() {
-			s.Punkte = p.Bonus
-		}
 		if klassik {
 			s.Tok = p.Tok
 			for _, rd := range r.Verlauf {

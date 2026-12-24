@@ -87,6 +87,15 @@ export function aufloesen(S) {
   return true;
 }
 
+// Jahr stimmte nicht: Karte zurücknehmen und die Runde mit dem neuen Jahr nochmal werten
+export function korrigieren(S, y) {
+  if (S.phase !== 'aufgeloest') return false;
+  if (S.got != null) { const p = S.players[S.got]; p.cards = p.cards.filter((k) => k !== S.song); }
+  S.songs[S.song].y = y;
+  S.phase = 'widerspruch';
+  return aufloesen(S);
+}
+
 export function gewinner(S) {
   return S.players.findIndex((p) => p.cards.length >= S.ziel);
 }

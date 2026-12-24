@@ -68,7 +68,7 @@ func aufbau(t *testing.T, modus string) (pc, handy, gast *geraet) {
 	id, _ := st.SitzungNeu("sp:test")
 
 	sp := spotify.Neu(func() string { return "x" }, st)
-	md := musik.NeuerDienst(st, sp, nil, "test")
+	md := musik.NeuerDienst(st, sp, []modell.Song{{T: "Alt", A: "Band", Y: modell.IntP(1970), L: "en"}}, "test")
 	rm := raum.NeuerManager(st, raum.Hooks{URIFuer: func(context.Context, string, modell.Song) (string, error) { return "", nil }})
 	h := Neu(&config.Config{Modus: modus, Passwort: "geheim"}, st, sp, md, rm, fstest.MapFS{}, "test").Handler()
 	return &geraet{t: t, h: h, ip: "127.0.0.1", cookie: &http.Cookie{Name: sitzungsCookie, Value: id}},
@@ -138,5 +138,31 @@ func TestServerModusTeiltNicht(t *testing.T) {
 	var nach ichAntwort
 	if handy.ruf("GET", "/api/ich", "", &nach); ich.Spotify != nil || nach.Spotify != nil {
 		t.Error("Konto darf im server-Modus nicht geteilt werden")
+	}
+}
+
+func TestSongKorrigieren(t *testing.T) {
+	pc, _, _ := aufbau(t, "portable")
+	var vor, nach, zurueck modell.Deck
+	pc.ruf("GET", "/api/klassiker", "", &vor)
+	k := vor.Songs[0].K
+	b, _ := json.Marshal(map[string]any{"schluessel": k, "titel": " Neu ", "interpret": "Wer", "jahr": 1999})
+	if c := pc.ruf("POST", "/api/korrektur", string(b), nil); c != 200 {
+		t.Fatal(c)
+	}
+	pc.ruf("GET", "/api/klassiker", "", &nach)
+	if s := nach.Songs[0]; s.T != "Neu" || s.A != "Wer" || *s.Y != 1999 || s.K != k {
+		t.Errorf("%+v", s)
+	}
+	var spiel []modell.Song
+	pc.ruf("POST", "/api/songs", `{"sprachen":{"en":true}}`, &spiel)
+	if spiel[0].T != "Neu" || spiel[0].K != k {
+		t.Errorf("im Spiel: %+v", spiel[0])
+	}
+	b, _ = json.Marshal(map[string]any{"schluessel": k, "titel": "", "interpret": ""})
+	pc.ruf("POST", "/api/korrektur", string(b), nil)
+	pc.ruf("GET", "/api/klassiker", "", &zurueck)
+	if s := zurueck.Songs[0]; s.T != vor.Songs[0].T || s.A != vor.Songs[0].A || *s.Y != 1999 {
+		t.Errorf("Original nicht zurück: %+v", s)
 	}
 }

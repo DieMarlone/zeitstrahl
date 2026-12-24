@@ -53,7 +53,7 @@ function countdown() {
 }
 
 function wissenFelder() {
-  const lohn = { parallel: '(Bonus)', klassik: '(beides: +1 Token)', alle: '(+3 je)' }[Z.einst.modus];
+  const lohn = { klassik: '(beides: +1 Token)', alle: '(+3 je)' }[Z.einst.modus];
   return `<details class="box wissen" ${T.titel || T.interpret ? 'open' : ''}><summary>Titel oder Interpret gewusst? ${lohn}</summary>
   <label for="titel">Titel</label><input id="titel" value="${esc(T.titel)}" maxlength="80" autocomplete="off" autocorrect="off" spellcheck="false">
   <label for="interpret">Interpret</label><input id="interpret" value="${esc(T.interpret)}" maxlength="80" autocomplete="off" autocorrect="off" spellcheck="false"></details>`;
@@ -100,7 +100,6 @@ function vRundeParallel() {
   return `${kopf()}<div class="rundenkopf"><h2><span class="rec minirec">${vinyl}</span>Runde ${r.nr}</h2>${countdown()}</div>
   <p class="mute">Wo gehört der Song in deinen Zeitstrahl?</p>
   <div class="tl">${tl.map((k, i) => slot(i) + karte(k)).join('')}${slot(tl.length)}</div>
-  ${wissenFelder()}
   <button class="pri full play" data-a="abgeben" ${T.slot == null ? 'disabled' : ''}>${T.slot == null ? 'Erst Lücke wählen' : 'Abgeben'}</button>
   <p class="mute small" style="text-align:center" id="abgabe">${r.abgegeben}/${Z.spieler.length} haben getippt</p>`;
 }
@@ -147,7 +146,7 @@ function vEnde() {
     if (Z.einst.modus === 'klassik') zeilen.push(['Geklaut', s.geklaut], ['Widersprochen', s.widersprochen], ['Token übrig', s.tok]);
     if (Z.einst.modus === 'hoeher') { zeilen.length = 0; zeilen.push(['Punkte', s.punkte], ['Richtig', `${s.richtig} von ${s.runden}`]); }
     if (Z.einst.modus === 'buzzer') { zeilen.length = 0; zeilen.push(['Punkte', s.punkte], ['Runden gewonnen', s.richtig]); }
-    else {
+    if (Z.einst.modus === 'alle') {
       zeilen.push(['Punkte', s.punkte], ['Exakt', s.exakt], ['Höchstens 2 daneben', s.nah]);
       if (s.avgAbw != null) zeilen.push(['Ø daneben', zahl(s.avgAbw) + ' Jahre']);
       if (s.tendenz != null && Math.abs(s.tendenz) >= 0.5) zeilen.push(['Tendenz', `du schätzt ${zahl(Math.abs(s.tendenz))} Jahre zu ${s.tendenz < 0 ? 'früh' : 'spät'}`]);

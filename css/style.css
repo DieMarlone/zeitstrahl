@@ -382,3 +382,11 @@ h1.dran{font-size:clamp(34px,10vw,48px);margin-top:10px;color:var(--acc)}
 @media(prefers-reduced-motion:reduce){
   .neu *,.countdown.knapp,.ring.knapp,.buzzer:not(:active){animation:none!important}
 }
+
+/* Songs korrigieren */
+.zeile .knoepfe{display:grid;gap:6px}
+.zeile .texte{grid-column:1/-1;display:grid;gap:4px}
+.zeile .texte input{font-family:var(--body);font-size:16px;text-align:left}
+.zeile .texte button{width:auto;padding:8px 16px}
+.zeile .texte p{margin:2px 0 6px}
+.korrektur input{width:100%}

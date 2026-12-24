@@ -2,7 +2,7 @@
 // Zeigt den laufenden Song erst nach dem Auflösen. Die URI kommt nur hierher und wird nie angezeigt.
 import * as pl from './player.js';
 import {
-  cover, szene,
+  cover, szene, korrekturForm, korrekturWerte,
   esc, lesen, schreiben, mehrzahl, farbe, vinyl, icoPlay, icoPause, icoVorn, karte, api, verbinden, wachHalten,
   fristAb, sekundenBis, MODUS_NAME, tokenPunkte, spielerFarbe, designSetzen, designWahl
 } from './ui.js';
@@ -212,7 +212,7 @@ function rangliste() {
       ergebnis = !t ? '<span class="mute">kein Tipp</span>' : `${t.wahl === 'frueher' ? 'früher' : 'später'} ${t.richtig ? '<span class="ok">✓</span>' : '<span class="bad">✗</span>'} <b>+${t.punkte}</b>`;
     } else if (Z.phase === 'aufloesung' && !klassik()) {
       ergebnis = !t ? '<span class="mute">kein Tipp</span>'
-        : parallel() ? (t.richtig ? '<span class="ok">✓ Karte</span>' : '<span class="bad">✗ daneben</span>') + (t.punkte ? ' <span class="marke">Bonus</span>' : '')
+        : parallel() ? (t.richtig ? '<span class="ok">✓ Karte</span>' : '<span class="bad">✗ daneben</span>')
           : `<b>${t.jahr}</b> <span class="mute">${abwText(t.abw)}</span> <b>+${t.punkte}</b>${t.titelOk ? ' <span class="marke">Titel</span>' : ''}${t.interpretOk ? ' <span class="marke">Interpret</span>' : ''}`;
     }
     const dran = klassik() && Z.klassik?.aktiv === p.id && Z.phase !== 'ende';
@@ -251,13 +251,7 @@ function zusammenfassung() {
   return `<p class="zusammen">${a.song.y}: ${exakt.length ? esc(exakt.join(' & ')) + ' exakt! ' : ''}${rest}</p>`;
 }
 
-function korrektur() {
-  const s = Z.aufloesung.song;
-  return `<details class="box small" style="margin-top:14px"><summary>Jahr falsch?</summary>
-    <p class="mute">Korrigiert die Wertung dieser Runde und merkt sich das Jahr für alle künftigen Spiele.</p>
-    <div class="pl"><input id="korr" type="number" inputmode="numeric" min="1900" max="2099" value="${s.y}"><button data-a="jahr" style="width:auto;padding:0 16px">Ändern</button></div>
-  </details>`;
-}
+const korrektur = () => korrekturForm(Z.aufloesung.song);
 
 // ---------- Runde und Auflösung (Alle raten, parallel) ----------
 function vBrett() {
@@ -409,12 +403,12 @@ function render() {
   else if (klassik() && Z.klassik) html = Z.phase === 'runde' ? vKlassik() : vKlassikAufl();
   else html = vBrett();
   if (hinweis) html = `<div class="toast">${esc(hinweis)}</div>` + html;
-  const korr = document.getElementById('korr')?.value;
-  const offen = document.querySelector('details')?.open;
+  const korr = ['korr', 'korrT', 'korrA'].map((id) => [id, document.getElementById(id)?.value]);
+  const offen = document.querySelector('details.korrektur')?.open;
   szene(app, Z && !zu ? [Z.phase, Z.runde?.nr, Z.klassik?.schritt, Z.klassik?.aktiv].join('|') : 'start');
   app.innerHTML = html;
-  if (korr && document.getElementById('korr')) document.getElementById('korr').value = korr;
-  if (offen && document.querySelector('details')) document.querySelector('details').open = true;
+  for (const [id, wert] of korr) { const el = document.getElementById(id); if (el && wert != null) el.value = wert; }
+  if (offen && document.querySelector('details.korrektur')) document.querySelector('details.korrektur').open = true;
 }
 
 // ---------- Wiedergabe ----------
@@ -523,9 +517,11 @@ app.addEventListener('click', async (e) => {
     case 'gewusst': senden({ a: 'gewusst' }); return;
     case 'gelten': senden({ a: 'gelten', id: b.dataset.id }); return;
     case 'nochmal': senden({ a: 'nochmal' }); return;
-    case 'jahr': {
-      const y = parseInt(document.getElementById('korr')?.value, 10);
-      if (y >= 1900 && y <= 2099) { senden({ a: 'jahr', jahr: y }); zeigeHinweis('Jahr geändert, Wertung neu berechnet.'); }
+    case 'korrektur': {
+      const k = korrekturWerte();
+      if (!k) { zeigeHinweis('Das Jahr muss zwischen 1900 und 2099 liegen.'); return; }
+      senden({ a: 'korrektur', ...k });
+      zeigeHinweis('Gespeichert, Wertung neu berechnet.');
       return;
     }
     case 'beenden':

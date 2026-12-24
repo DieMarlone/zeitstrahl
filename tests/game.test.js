@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   neuesSpiel, legen, widersprechen, aufloesen, weiter, tauschen, kaufen,
-  passt, auffuellen, gewinner, sortiert, lueckenText, MAX_TOKEN
+  passt, auffuellen, gewinner, sortiert, lueckenText, korrigieren, MAX_TOKEN
 } from '../js/game.js';
 
 const songs = (jahre) => jahre.map((y, i) => ({ t: 'Song ' + i, a: 'X', y }));
@@ -142,4 +142,17 @@ test('Lückentexte', () => {
   assert.equal(lueckenText(S, p, 0), 'Früher als 1970');
   assert.equal(lueckenText(S, p, 1), 'Zwischen 1970 und 1990');
   assert.equal(lueckenText(S, p, 2), 'Später als 1990');
+});
+
+test('Jahr korrigiert: Karte wird zurückgenommen und neu gewertet', () => {
+  const S = {
+    phase: 'verdeckt', ziel: 10, cur: 0, song: 2, slot: null, ok: null, knew: false, ch: [], got: null, deck: [],
+    songs: [{ y: 1980 }, { y: 1990 }, { y: 2000 }],
+    players: [{ n: 'A', cards: [0], tok: 2 }, { n: 'B', cards: [1], tok: 2 }]
+  };
+  legen(S, 1); widersprechen(S, 1, 0); aufloesen(S);
+  assert.deepEqual([S.got, S.players[0].cards.length], [0, 2]);
+  korrigieren(S, 1970);
+  assert.deepEqual([S.ok, S.got, S.players[0].cards.length, S.players[1].cards.length], [false, 1, 1, 2]);
+  assert.equal(S.phase, 'aufgeloest');
 });

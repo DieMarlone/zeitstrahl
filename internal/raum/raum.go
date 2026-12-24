@@ -47,7 +47,6 @@ type Spieler struct {
 	Token  string `json:"token"`
 	Punkte int    `json:"punkte"`
 	Karten []int  `json:"karten,omitempty"` // parallel: Song-Indizes im Zeitstrahl
-	Bonus  int    `json:"bonus"`            // parallel: Titel/Interpret, entscheidet bei Gleichstand
 	Tok    int    `json:"tok"`              // klassik: Token
 	Weg    bool   `json:"weg,omitempty"`
 }
@@ -137,6 +136,7 @@ var (
 	ErrName       = errors.New("Bitte einen Namen eingeben.")
 	ErrNameBelegt = errors.New("Den Namen gibt's hier schon. Nimm einen anderen.")
 	ErrVoll       = errors.New("Der Raum ist voll.")
+	ErrText       = errors.New("Titel oder Interpret ist zu lang.")
 	ErrSongs      = errors.New("Zu wenige Songs ausgewählt.")
 )
 
@@ -338,7 +338,7 @@ func (r *Raum) Starten(jetzt time.Time, rng *rand.Rand) error {
 		rng.Shuffle(len(r.Spieler), func(i, j int) { r.Spieler[i], r.Spieler[j] = r.Spieler[j], r.Spieler[i] })
 	}
 	for _, p := range r.Spieler {
-		p.Punkte, p.Bonus, p.Karten, p.Tok = 0, 0, nil, 0
+		p.Punkte, p.Karten, p.Tok = 0, nil, 0
 		if r.MitKarten() && !p.Weg {
 			r.startkarte(p, rng)
 			p.Tok = StartToken
@@ -519,11 +519,6 @@ func (r *Raum) werten(rd *Runde, ohne int) {
 			if ok {
 				p.Karten = append(p.Karten, rd.Song)
 			}
-			t.Punkte = 0
-			if t.TitelOK && t.InterpretOK {
-				t.Punkte = 1
-			}
-			p.Bonus += t.Punkte
 		} else if r.Einst.Modus == ModusHoeher {
 			ok := HoeherRichtig(t.Wahl, *s.Y, *rd.Ref)
 			t.Richtig = &ok
@@ -546,6 +541,38 @@ func (r *Raum) werten(rd *Runde, ohne int) {
 			p.Punkte += t.Punkte
 		}
 	}
+}
+
+const maxText = 200
+
+// Korrigieren in der Auflösung: Titel, Interpret und Jahr richtigstellen und die Runde neu werten.
+// Leerer Titel oder Interpret bleibt, wie er ist.
+func (r *Raum) Korrigieren(jahr int, titel, interpret string) (textNeu bool, err error) {
+	if r.Phase != PhaseAufloesung || jahr < 1800 || jahr > 2100 {
+		return false, ErrPhase
+	}
+	s := &r.Songs[r.Runde.Song]
+	titel, interpret = strings.TrimSpace(titel), strings.TrimSpace(interpret)
+	if len([]rune(titel)) > maxText || len([]rune(interpret)) > maxText {
+		return false, ErrText
+	}
+	k := s.Schluessel()
+	if titel != "" && titel != s.T {
+		s.T, textNeu = titel, true
+	}
+	if interpret != "" && interpret != s.A {
+		s.A, textNeu = interpret, true
+	}
+	if s.URI == "" {
+		s.K = k
+	}
+	if err := r.JahrKorrigieren(jahr); err != nil {
+		return false, err
+	}
+	if t := r.Runde.Tipps[r.Runde.Aktiv]; textNeu && r.Einst.Modus == ModusKlassik && t != nil && t.TitelOK && t.InterpretOK {
+		r.Runde.Knew = true
+	}
+	return textNeu, nil
 }
 
 // JahrKorrigieren in der Auflösung: Punkte bzw. Karten der Runde neu berechnen
@@ -577,7 +604,6 @@ func (r *Raum) JahrKorrigieren(jahr int) error {
 					}
 				}
 			}
-			p.Bonus -= t.Punkte
 		} else {
 			p.Punkte -= t.Punkte
 		}
@@ -633,10 +659,7 @@ func (r *Raum) Rangliste() []*Spieler {
 			if len(a[i].Karten) != len(a[j].Karten) {
 				return len(a[i].Karten) > len(a[j].Karten)
 			}
-			if r.Einst.Modus == ModusKlassik {
-				return a[i].Tok > a[j].Tok
-			}
-			return a[i].Bonus > a[j].Bonus
+			return a[i].Tok > a[j].Tok
 		}
 		return a[i].Punkte > a[j].Punkte
 	})
@@ -644,10 +667,7 @@ func (r *Raum) Rangliste() []*Spieler {
 }
 
 func (r *Raum) wert(p *Spieler) [2]int {
-	if r.Einst.Modus == ModusParallel {
-		return [2]int{len(p.Karten), p.Bonus}
-	}
-	if r.Einst.Modus == ModusKlassik {
+	if r.MitKarten() {
 		return [2]int{len(p.Karten), p.Tok}
 	}
 	return [2]int{p.Punkte, 0}
@@ -692,6 +712,6 @@ func (r *Raum) Zuruecksetzen() {
 	r.Stat = nil
 	r.SpielID = 0
 	for _, p := range r.Spieler {
-		p.Punkte, p.Bonus, p.Karten, p.Tok = 0, 0, nil, 0
+		p.Punkte, p.Karten, p.Tok = 0, nil, 0
 	}
 }

@@ -38,6 +38,19 @@ export function szene(el, name) {
   letzteSzene = name;
 }
 
+export const korrekturForm = (s) => `<details class="box small korrektur" style="margin-top:14px"><summary>Song stimmt nicht?</summary>
+    <p class="mute">Ändert Jahr, Titel und Interpret, wertet die Runde neu und gilt für alle künftigen Spiele.</p>
+    <label for="korr">Jahr</label><input id="korr" type="number" inputmode="numeric" min="1900" max="2099" value="${s.y}">
+    <label for="korrT">Titel</label><input id="korrT" maxlength="200" autocomplete="off" value="${esc(s.t)}">
+    <label for="korrA">Interpret</label><input id="korrA" maxlength="200" autocomplete="off" value="${esc(s.a)}">
+    <button class="full" style="margin-top:10px" data-a="korrektur">Übernehmen</button></details>`;
+// null, wenn das Jahr nicht passt
+export function korrekturWerte() {
+  const wert = (id) => document.getElementById(id)?.value.trim() || '';
+  const jahr = parseInt(wert('korr'), 10);
+  return jahr >= 1900 && jahr <= 2099 ? { jahr, titel: wert('korrT'), interpret: wert('korrA') } : null;
+}
+
 export const cover = (pfad) => (pfad ? `<img class="cover" src="${esc(pfad)}" alt="">` : '');
 // Ohne Bild lieber gar nichts zeigen als ein kaputtes Symbol
 document.addEventListener('error', (e) => { if (e.target.classList?.contains('cover')) e.target.remove(); }, true);
