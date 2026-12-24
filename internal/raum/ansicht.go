@@ -1,13 +1,20 @@
 package raum
 
+import (
+	"strconv"
+
+	"zeitstrahl/internal/modell"
+)
+
 // Ansichten pro Empfänger. Hier entscheidet sich der Spoiler-Schutz (F-46/F-47):
 // Titel, Interpret und Jahr des laufenden Songs stehen erst nach dem Auflösen drin,
 // die Spotify-URI nur in der Host-Ansicht.
 
 type karteV struct {
-	T string `json:"t"`
-	A string `json:"a"`
-	Y int    `json:"y"`
+	T     string `json:"t"`
+	A     string `json:"a"`
+	Y     int    `json:"y"`
+	Cover string `json:"cover,omitempty"` // nur beim gerade aufgelösten Song
 }
 
 type spielerV struct {
@@ -89,6 +96,32 @@ func (r *Raum) karte(k int) karteV {
 	return karteV{T: s.T, A: s.A, Y: *s.Y}
 }
 
+// coverID gehört zu genau einer Runde, damit der Browser nach einer Revanche kein altes Bild zeigt
+func (r *Raum) coverID() string { return strconv.FormatInt(r.Runde.Start.UnixMilli(), 36) }
+
+func (r *Raum) aufgeloesteKarte() karteV {
+	k := r.karte(r.Runde.Song)
+	if r.Spotify {
+		k.Cover = "/api/raum/" + r.Code + "/cover/" + r.coverID()
+	}
+	return k
+}
+
+// CoverSong gibt den Song nur nach dem Auflösen heraus, vorher wäre das Cover ein Spoiler
+func (m *Manager) CoverSong(code, id string) (modell.Song, string, bool) {
+	e := m.hole(code)
+	if e == nil {
+		return modell.Song{}, "", false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r := e.r
+	if !r.Spotify || r.Phase != PhaseAufloesung || r.Runde == nil || r.coverID() != id {
+		return modell.Song{}, "", false
+	}
+	return r.Songs[r.Runde.Song], r.Host, true
+}
+
 func (r *Raum) zeitstrahl(p *Spieler) []karteV {
 	out := []karteV{}
 	for _, k := range r.Sortiert(p) {
@@ -137,7 +170,7 @@ func (r *Raum) aufloesung() *aufloesungV {
 	if r.Phase != PhaseAufloesung || r.Runde == nil {
 		return nil
 	}
-	a := &aufloesungV{Song: r.karte(r.Runde.Song), Tipps: []tippV{}}
+	a := &aufloesungV{Song: r.aufgeloesteKarte(), Tipps: []tippV{}}
 	for _, p := range r.Rangliste() {
 		if t := r.Runde.Tipps[p.ID]; t != nil {
 			a.Tipps = append(a.Tipps, tippV{ID: p.ID, Name: p.Name, Tipp: t})
@@ -307,7 +340,7 @@ func (m *Manager) spielerAnsicht(e *eintrag, id string) map[string]any {
 		v["runde"] = rv
 	}
 	if r.Phase == PhaseAufloesung && r.Runde != nil {
-		v["song"] = r.karte(r.Runde.Song)
+		v["song"] = r.aufgeloesteKarte()
 	}
 	if k := r.klassikAnsicht(); k != nil {
 		v["klassik"] = k

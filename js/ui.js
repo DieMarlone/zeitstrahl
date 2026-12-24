@@ -31,6 +31,10 @@ export const icoVorn = '<svg width="18" height="18" viewBox="0 0 20 20" aria-hid
 
 export const karte = (s) => `<div class="c"><div class="yr" style="background:${farbe(s.y)}">${s.y}</div><div><b>${esc(s.t)}</b><span>${esc(s.a)}</span></div></div>`;
 
+export const cover = (pfad) => (pfad ? `<img class="cover" src="${esc(pfad)}" alt="">` : '');
+// Ohne Bild lieber gar nichts zeigen als ein kaputtes Symbol
+document.addEventListener('error', (e) => { if (e.target.classList?.contains('cover')) e.target.remove(); }, true);
+
 export async function api(pfad, { method = 'GET', body, headers = {} } = {}) {
   let res;
   try {

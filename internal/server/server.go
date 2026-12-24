@@ -90,6 +90,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/raeume", s.raeumeVonHost)
 	mux.HandleFunc("GET /api/raum/{code}", s.raumInfo)
 	mux.HandleFunc("POST /api/raum/{code}/beitreten", s.raumBeitreten)
+	mux.HandleFunc("GET /api/raum/{code}/cover/{id}", s.raumCover)
+	mux.HandleFunc("GET /api/cover/{track}", s.trackCover)
 	mux.HandleFunc("GET /ws/{code}", s.ws)
 	mux.HandleFunc("GET /api/qr.svg", s.qr)
 
@@ -635,6 +637,38 @@ func (s *Server) raumBeitreten(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jsonAntwort(w, 200, map[string]string{"id": id, "token": tok})
+}
+
+// Cover zum gerade aufgelösten Song. Ohne Anmeldung, weil Mitspieler keine Sitzung als Spielleitung haben.
+func (s *Server) raumCover(w http.ResponseWriter, r *http.Request) {
+	song, h, ok := s.raeume.CoverSong(strings.ToUpper(r.PathValue("code")), r.PathValue("id"))
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	s.coverSenden(w, r, s.Konto(h), song)
+}
+
+// Klassik-Modus auf einem Handy: Das Spiel läuft im Browser, der die URI schon kennt
+func (s *Server) trackCover(w http.ResponseWriter, r *http.Request) {
+	h, ok := s.mussKonto(w, r)
+	if !ok {
+		return
+	}
+	s.coverSenden(w, r, h, modell.Song{URI: "spotify:track:" + r.PathValue("track")})
+}
+
+func (s *Server) coverSenden(w http.ResponseWriter, r *http.Request, h string, song modell.Song) {
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	b, err := s.musik.Cover(ctx, h, song)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", b.Typ)
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	w.Write(b.Daten)
 }
 
 func (s *Server) qr(w http.ResponseWriter, r *http.Request) {

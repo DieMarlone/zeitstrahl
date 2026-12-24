@@ -1,6 +1,6 @@
 // Spieler-Handy in „Alle raten“ und „Zeitstrahl parallel“: beitreten, tippen, Ergebnis sehen.
 // Vor dem Auflösen schickt der Server hierher nichts über den laufenden Song.
-import { esc, lesen, mehrzahl, schreiben, farbe, karte, api, verbinden, wachHalten, fristAb, sekundenBis, MODUS_NAME, tokenPunkte, installHinweis, spielerFarbe, designSetzen } from './ui.js';
+import { esc, lesen, mehrzahl, schreiben, farbe, karte, cover, api, verbinden, wachHalten, fristAb, sekundenBis, MODUS_NAME, tokenPunkte, installHinweis, spielerFarbe, designSetzen } from './ui.js';
 
 const app = document.getElementById('app');
 let code = '';
@@ -125,7 +125,7 @@ function vAufloesung() {
   }
   const wissen = t && Z.einst.modus !== 'buzzer' && (t.titelOk || t.interpretOk) ? `<p style="text-align:center">${t.titelOk ? '<span class="marke">Titel richtig</span>' : ''}${t.interpretOk ? '<span class="marke">Interpret richtig</span>' : ''}</p>` : '';
   return `${kopf()}${ergebnis}${wissen}
-  <div class="big"><div class="yr" style="background:${farbe(s.y)}">${s.y}</div><h2>${esc(s.t)}</h2><p>${esc(s.a)}</p></div>
+  <div class="big">${cover(s.cover)}<div class="yr" style="background:${farbe(s.y)}">${s.y}</div><h2>${esc(s.t)}</h2><p>${esc(s.a)}</p></div>
   ${rangliste()}
   ${parallel ? `<h2 style="font-size:20px;margin-top:16px">Dein Zeitstrahl</h2><div class="tl">${Z.ich.karten.map(karte).join('')}</div>` : ''}`;
 }
@@ -248,7 +248,7 @@ function vKlassikAufl() {
   return `${kopf()}<div class="verdict ${gut ? 'ok' : k.got ? '' : 'bad'}">${esc(text)}</div>
   ${meins && k.got !== Z.ich.id ? '<p style="text-align:center">Dein Widerspruch lag daneben, der Token ist weg.</p>' : ''}
   ${ichDran && k.knew ? '<p style="text-align:center"><span class="marke">Titel & Interpret gewusst: +1 Token</span></p>' : ''}
-  <div class="big"><div class="yr" style="background:${farbe(s.y)}">${s.y}</div><h2>${esc(s.t)}</h2><p>${esc(s.a)}</p></div>
+  <div class="big">${cover(s.cover)}<div class="yr" style="background:${farbe(s.y)}">${s.y}</div><h2>${esc(s.t)}</h2><p>${esc(s.a)}</p></div>
   ${rangliste()}
   <p class="small" style="margin-top:14px"><b>Dein Zeitstrahl</b></p><div class="tl">${Z.ich.karten.map(karte).join('')}</div>`;
 }

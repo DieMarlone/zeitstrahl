@@ -2,6 +2,7 @@
 // Zeigt den laufenden Song erst nach dem Auflösen. Die URI kommt nur hierher und wird nie angezeigt.
 import * as pl from './player.js';
 import {
+  cover,
   esc, lesen, schreiben, mehrzahl, farbe, vinyl, icoPlay, icoPause, icoVorn, karte, api, verbinden, wachHalten,
   fristAb, sekundenBis, MODUS_NAME, tokenPunkte, spielerFarbe, designSetzen, designWahl
 } from './ui.js';
@@ -154,7 +155,7 @@ function kartenspalte() {
     const s = Z.aufloesung.song;
     const rest = weiterUm ? Math.max(0, Math.ceil((weiterUm - Date.now()) / 1000)) : null;
     return `<div class="spalte-karte aufgedeckt">
-      <div class="songkarte"><div class="yr" style="background:${farbe(s.y)}">${s.y}</div><b>${esc(s.t)}</b><span>${esc(s.a)}</span></div>
+      <div class="songkarte">${cover(s.cover)}<div class="yr" style="background:${farbe(s.y)}">${s.y}</div><b>${esc(s.t)}</b><span>${esc(s.a)}</span></div>
       ${hoeher() && r.ref ? `<p>Vergleich war <b>${r.ref}</b>: ${s.y === r.ref ? 'gleich, alles zählt' : s.y < r.ref ? '<b>früher</b>' : '<b>später</b>'}</p>` : ''}
       ${rest != null ? `<p class="mute" id="weiterin">Weiter in ${rest} s</p>` : ''}
       <div class="row" style="justify-content:center">

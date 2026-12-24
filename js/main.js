@@ -4,7 +4,7 @@ import * as sp from './spotify.js';
 import * as pl from './player.js';
 import * as D from './decks.js';
 import { KLASSIKER } from './songs.js';
-import { esc, lesen, schreiben, farbe, vinyl, icoPlay, icoPause, icoVorn, api, GRAFIK, installHinweis, designSetzen, designWahl, gemerktesDesign } from './ui.js';
+import { esc, lesen, schreiben, farbe, vinyl, icoPlay, icoPause, icoVorn, cover, api, GRAFIK, installHinweis, designSetzen, designWahl, gemerktesDesign } from './ui.js';
 
 const SPIEL_KEY = 'zeitstrahl-spiel';
 const SETUP_KEY = 'zeitstrahl-setup';
@@ -485,7 +485,7 @@ function vAufgeloest() {
   const p = G.aktiv(S), s = S.songs[S.song];
   return `${kopf()}${chips()}
   <div class="verdict ${S.got != null ? 'ok' : 'bad'}">${S.ok ? 'Richtig, Karte gehört ' + esc(p.n) + '!' : S.got != null ? esc(S.players[S.got].n) + ' klaut die Karte!' : 'Daneben, Karte ist weg!'}</div>
-  <div class="big"><div class="yr" style="background:${farbe(s.y)}">${s.y}</div><h2>${esc(s.t)}</h2><p>${esc(s.a)}</p></div>
+  <div class="big">${cover(angemeldet() && s.uri ? '/api/cover/' + s.uri.split(':')[2] : '')}<div class="yr" style="background:${farbe(s.y)}">${s.y}</div><h2>${esc(s.t)}</h2><p>${esc(s.a)}</p></div>
   ${S.ch.length ? `<p class="mute small" style="text-align:center">Widerspruch: ${S.ch.map((c) => esc(S.players[c.p].n) + (c.p === S.got ? ' (richtig)' : ' (Token weg)')).join(', ')}</p>` : ''}
   <button class="full ${S.knew ? 'pri' : ''}" data-a="gewusst">${S.knew ? 'Titel & Interpret gewusst: +1 Token' : 'Titel & Interpret gewusst?'}</button>
   <button class="pri full" style="margin-top:10px" data-a="weiter">${G.gewinner(S) >= 0 ? 'Zum Sieg' : 'Weiter: ' + esc(S.players[(S.cur + 1) % S.players.length].n)}</button>

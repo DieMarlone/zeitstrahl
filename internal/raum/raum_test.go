@@ -565,3 +565,65 @@ func TestLaufendesSpiel(t *testing.T) {
 		t.Fatal("mit verbundenem Host läuft der Raum")
 	}
 }
+
+func TestRevancheOhneSchonGespielte(t *testing.T) {
+	jetzt := time.Now()
+	r, _ := Neu("ABCD", "h", Einstellungen{Runden: 10}, testSongs(25), false, jetzt)
+	g := rng()
+	r.Beitreten("Anna", "a", "ta", nieOnline, g)
+	gespielt := map[int]int{}
+	spiel := func() {
+		r.Starten(jetzt, g)
+		for r.Phase == PhaseRunde {
+			gespielt[r.Runde.Song]++
+			r.Aufloesen()
+			r.Weiter(jetzt, g)
+		}
+		r.Zuruecksetzen()
+	}
+	spiel()
+	spiel()
+	if len(gespielt) != 20 {
+		t.Fatalf("%d verschiedene Songs in zwei Spielen statt 20", len(gespielt))
+	}
+	// Rest reicht nicht mehr: alle wieder dabei, aber innerhalb des Spiels nichts doppelt
+	gespielt = map[int]int{}
+	spiel()
+	if len(gespielt) != 10 {
+		t.Fatalf("%d verschiedene Songs statt 10", len(gespielt))
+	}
+}
+
+func TestCoverErstNachAufloesen(t *testing.T) {
+	m := NeuerManager(&memSpeicher{m: map[string][]byte{}}, Hooks{})
+	code, err := m.Erstellen("h", Einstellungen{}, testSongs(20), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, tok, _ := m.Beitreten(code, "Anna", "")
+	pid, _ := m.SpielerZuToken(code, tok)
+	host := &Client{Rolle: "host"}
+	m.Bearbeiten(code, host, Nachricht{A: "start"})
+	e := m.hole(code)
+	id := e.r.coverID()
+	if _, _, ok := m.CoverSong(code, id); ok {
+		t.Fatal("Cover vor dem Auflösen")
+	}
+	for _, v := range []any{m.hostAnsicht(e), m.spielerAnsicht(e, pid)} {
+		if b, _ := json.Marshal(v); strings.Contains(string(b), "cover") {
+			t.Fatalf("Cover-Adresse vor dem Auflösen: %s", b)
+		}
+	}
+	m.Bearbeiten(code, host, Nachricht{A: "aufloesen"})
+	if s, h, ok := m.CoverSong(code, id); !ok || h != "h" || s.T == "" {
+		t.Fatal("Cover fehlt nach dem Auflösen")
+	}
+	if b, _ := json.Marshal(m.spielerAnsicht(e, pid)); !strings.Contains(string(b), "/cover/"+id) {
+		t.Fatal("Cover-Adresse fehlt")
+	}
+	time.Sleep(2 * time.Millisecond)
+	m.Bearbeiten(code, host, Nachricht{A: "weiter"})
+	if _, _, ok := m.CoverSong(code, id); ok {
+		t.Fatal("altes Cover in neuer Runde")
+	}
+}

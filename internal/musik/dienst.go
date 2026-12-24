@@ -33,6 +33,8 @@ type Dienst struct {
 	mbPause  time.Time // bis dahin wartet die Prüfung auf MusicBrainz (für die Anzeige)
 	itMu     sync.Mutex
 	itLetzte time.Time
+	covMu    sync.Mutex
+	cover    map[string]*Bild
 }
 
 type deckRef struct{ host, id string }

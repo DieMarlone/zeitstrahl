@@ -325,7 +325,14 @@ func (r *Raum) Starten(jetzt time.Time, rng *rand.Rand) error {
 		return ErrPhase
 	}
 	r.Deck = nil
-	r.Benutzt = map[int]bool{}
+	// Revanche: schon gespielte Songs auslassen, solange der Rest für ein ganzes Spiel reicht
+	noetig := r.Einst.Runden
+	if r.MitKarten() {
+		noetig = len(r.Aktive()) * r.Einst.Ziel
+	}
+	if len(r.Songs)-len(r.Benutzt) < noetig {
+		r.Benutzt = map[int]bool{}
+	}
 	if r.Einst.Modus == ModusKlassik {
 		// Reihenfolge wird gemischt, wie am Tisch
 		rng.Shuffle(len(r.Spieler), func(i, j int) { r.Spieler[i], r.Spieler[j] = r.Spieler[j], r.Spieler[i] })
