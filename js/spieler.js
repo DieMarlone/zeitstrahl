@@ -1,6 +1,6 @@
 // Spieler-Handy in „Alle raten“ und „Zeitstrahl parallel“: beitreten, tippen, Ergebnis sehen.
 // Vor dem Auflösen schickt der Server hierher nichts über den laufenden Song.
-import { esc, lesen, mehrzahl, schreiben, farbe, karte, cover, api, verbinden, wachHalten, fristAb, sekundenBis, MODUS_NAME, tokenPunkte, installHinweis, spielerFarbe, designSetzen } from './ui.js';
+import { szene, vinyl, esc, lesen, mehrzahl, schreiben, farbe, karte, cover, api, verbinden, wachHalten, fristAb, sekundenBis, MODUS_NAME, tokenPunkte, installHinweis, spielerFarbe, designSetzen } from './ui.js';
 
 const app = document.getElementById('app');
 let code = '';
@@ -31,7 +31,7 @@ function vBeitreten() {
 const meineFarbe = () => spielerFarbe(Z.spieler.find((p) => p.id === Z.ich.id)?.farbe ?? Z.ich.id);
 const mitKarten = () => Z.einst.modus === 'parallel' || Z.einst.modus === 'klassik';
 let buzzBis = null;
-const kopf = () => `<div class="top"><h2><i class="spdot gross" style="background:${meineFarbe()}"></i>${esc(Z.ich.name)}</h2><span class="chip">${mitKarten() ? `${Z.ich.karten.length}/${Z.einst.ziel} Karten` : mehrzahl(Z.ich.punkte, 'Punkt', 'Punkte')}${Z.einst.modus === 'klassik' ? ' ' + tokenPunkte(Z.ich.tok) : ''}</span></div>
+const kopf = () => `<div class="top"><a class="btn heim" href="/" aria-label="Zur Startseite">‹</a><h2><i class="spdot gross" style="background:${meineFarbe()}"></i>${esc(Z.ich.name)}</h2><span class="chip">${mitKarten() ? `${Z.ich.karten.length}/${Z.einst.ziel} Karten` : mehrzahl(Z.ich.punkte, 'Punkt', 'Punkte')}${Z.einst.modus === 'klassik' ? ' ' + tokenPunkte(Z.ich.tok) : ''}</span></div>
   ${verbunden ? '' : '<p class="hinweis">Verbindung weg, versuche neu …</p>'}
   ${fehler ? `<p class="fehler">${esc(fehler)}</p>` : ''}`;
 
@@ -62,14 +62,14 @@ function wissenFelder() {
 function vRundeAlle() {
   const r = Z.runde;
   if (r.tipp) {
-    return `${kopf()}<div class="rundenkopf"><h2>Runde ${r.nr}</h2>${countdown()}</div>
+    return `${kopf()}<div class="rundenkopf"><h2><span class="rec minirec">${vinyl}</span>Runde ${r.nr}</h2>${countdown()}</div>
     <div class="big"><span class="mute">Dein Tipp</span><div class="yr" style="background:${farbe(r.tipp.jahr)}">${r.tipp.jahr}</div>
     ${r.tipp.titel || r.tipp.interpret ? `<p class="small">${esc(r.tipp.titel)}${r.tipp.titel && r.tipp.interpret ? ' · ' : ''}${esc(r.tipp.interpret)}</p>` : ''}</div>
     <p style="text-align:center" id="abgabe">Warte auf die anderen (${r.abgegeben}/${Z.spieler.length})</p>`;
   }
   const mitte = Math.round((Z.jahrMin + Z.jahrMax) / 2 / 5) * 5;
   const j = T.jahr ?? mitte;
-  return `${kopf()}<div class="rundenkopf"><h2>Runde ${r.nr}</h2>${countdown()}</div>
+  return `${kopf()}<div class="rundenkopf"><h2><span class="rec minirec">${vinyl}</span>Runde ${r.nr}</h2>${countdown()}</div>
   <p class="mute" style="text-align:center">Aus welchem Jahr ist der Song?</p>
   <div class="jahrwahl">
     <div class="yr jahranzeige" id="jahranzeige" style="background:${farbe(j)}">${j}</div>
@@ -92,12 +92,12 @@ function vRundeParallel() {
   const r = Z.runde;
   const tl = Z.ich.karten;
   if (r.tipp) {
-    return `${kopf()}<div class="rundenkopf"><h2>Runde ${r.nr}</h2>${countdown()}</div>
+    return `${kopf()}<div class="rundenkopf"><h2><span class="rec minirec">${vinyl}</span>Runde ${r.nr}</h2>${countdown()}</div>
     <div class="big"><span class="mute">Gelegt</span><h2>${esc(lueckenText(tl, r.tipp.slot))}</h2></div>
     <p style="text-align:center" id="abgabe">Warte auf die anderen (${r.abgegeben}/${Z.spieler.length})</p>`;
   }
   const slot = (i) => `<button class="slot ${T.slot === i ? 'mine' : ''}" data-a="slot" data-i="${i}">${esc(lueckenText(tl, i))}</button>`;
-  return `${kopf()}<div class="rundenkopf"><h2>Runde ${r.nr}</h2>${countdown()}</div>
+  return `${kopf()}<div class="rundenkopf"><h2><span class="rec minirec">${vinyl}</span>Runde ${r.nr}</h2>${countdown()}</div>
   <p class="mute">Wo gehört der Song in deinen Zeitstrahl?</p>
   <div class="tl">${tl.map((k, i) => slot(i) + karte(k)).join('')}${slot(tl.length)}</div>
   ${wissenFelder()}
@@ -156,21 +156,22 @@ function vEnde() {
     if (s.schwachJz != null) zeilen.push(['Liegt dir nicht', s.schwachJz + 'er']);
     if (s.serie > 1) zeilen.push(['Beste Serie', s.serie + ' in Folge']);
   }
-  return `${kopf()}<h1 style="margin:12px 0">${gewonnen ? 'Gewonnen!' : sieger.length ? esc(sieger.join(' & ')) + ' gewinnt' : 'Vorbei'}</h1>
+  return `${kopf()}<h1 class="sieger" style="margin:12px 0">${gewonnen ? 'Gewonnen!' : sieger.length ? esc(sieger.join(' & ')) + ' gewinnt' : 'Vorbei'}</h1>
   ${s ? `<div class="box statkarte"><b>Platz ${s.platz}</b><dl>${zeilen.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>` : ''}
   ${rangliste()}
-  <p class="mute small" style="text-align:center">Nochmal? Die Spielleitung startet am großen Bildschirm.</p>`;
+  <p class="mute small" style="text-align:center">Nochmal? Bleib einfach hier, die Spielleitung startet am großen Bildschirm.</p>
+  <a class="btn full" href="/">Zur Startseite</a>`;
 }
 
 // ---------- Höher oder tiefer ----------
 function vRundeHoeher() {
   const r = Z.runde;
   if (r.tipp) {
-    return `${kopf()}<div class="rundenkopf"><h2>Runde ${r.nr}</h2>${countdown()}</div>
+    return `${kopf()}<div class="rundenkopf"><h2><span class="rec minirec">${vinyl}</span>Runde ${r.nr}</h2>${countdown()}</div>
     <div class="big"><span class="mute">Du sagst</span><h2>${r.tipp.wahl === 'frueher' ? 'Früher' : 'Später'} als ${r.ref}</h2></div>
     <p style="text-align:center" id="abgabe">Warte auf die anderen (${r.abgegeben}/${Z.spieler.length})</p>`;
   }
-  return `${kopf()}<div class="rundenkopf"><h2>Runde ${r.nr}</h2>${countdown()}</div>
+  return `${kopf()}<div class="rundenkopf"><h2><span class="rec minirec">${vinyl}</span>Runde ${r.nr}</h2>${countdown()}</div>
   <p class="mute" style="text-align:center">Ist der Song früher oder später erschienen als</p>
   <div class="jahrwahl"><div class="yr jahranzeige" style="background:${farbe(r.ref)}">${r.ref}</div></div>
   <div class="hoeherwahl"><button class="pri" data-a="wahl" data-w="frueher">↓ Früher</button><button class="pri" data-a="wahl" data-w="spaeter">↑ Später</button></div>
@@ -191,7 +192,7 @@ function vRundeBuzzer() {
     <button class="pri full play" data-a="antwort">Abschicken</button>`;
   } else if (b.buzz) mitte = `<div class="big"><h2>${esc(b.buzz.name)} antwortet …</h2><p class="mute">Liegt ${esc(b.buzz.name)} daneben, ist der Buzzer wieder frei.</p></div>`;
   else mitte = '<button class="buzzer" data-a="buzz" aria-label="Buzzer drücken">Buzz!</button><p class="mute" style="text-align:center">Drück, sobald du Titel oder Interpret weißt.</p>';
-  return `${kopf()}<div class="rundenkopf"><h2>Runde ${r.nr}</h2>${countdown()}</div>${mitte}
+  return `${kopf()}<div class="rundenkopf"><h2><span class="rec minirec">${vinyl}</span>Runde ${r.nr}</h2>${countdown()}</div>${mitte}
   ${b.versuche.length ? `<ul class="versuche">${b.versuche.map((x) => `<li>${esc(x.name)}: ${x.zeit ? 'Zeit abgelaufen' : `„${esc([x.titel, x.interpret].filter(Boolean).join(' – '))}“ ✗`}</li>`).join('')}</ul>` : ''}`;
 }
 
@@ -267,6 +268,7 @@ function render(erzwingen = false) {
   const fokus = document.activeElement?.id;
   const sel = fokus && document.activeElement.selectionStart != null ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
   const offen = document.querySelector('details.wissen')?.open;
+  szene(app, Z && !zu ? [Z.phase, Z.runde?.nr, Z.klassik?.schritt, Z.klassik?.aktiv, Z.buzzer?.buzz?.id].join('|') : 'start');
   app.innerHTML = html;
   if (offen && document.querySelector('details.wissen')) document.querySelector('details.wissen').open = true;
   if (fokus) {
@@ -405,7 +407,8 @@ function verbindungAuf() {
         await api('/api/raum/' + code + '/beitreten', { method: 'POST', body: { name: '', token: ich.token } });
         return true;
       } catch (e) {
-        if (e.status === 0) return true;
+        // Nur bei „Raum weg“ oder „Token ungültig“ raus, nicht bei Rate-Limit oder Serverfehler
+        if (e.status !== 404 && e.status !== 400) return true;
         verbindung.schliessen();
         schreiben(key(), null);
         ich = null; Z = null;

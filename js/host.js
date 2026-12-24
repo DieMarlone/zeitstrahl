@@ -2,7 +2,7 @@
 // Zeigt den laufenden Song erst nach dem Auflösen. Die URI kommt nur hierher und wird nie angezeigt.
 import * as pl from './player.js';
 import {
-  cover,
+  cover, szene,
   esc, lesen, schreiben, mehrzahl, farbe, vinyl, icoPlay, icoPause, icoVorn, karte, api, verbinden, wachHalten,
   fristAb, sekundenBis, MODUS_NAME, tokenPunkte, spielerFarbe, designSetzen, designWahl
 } from './ui.js';
@@ -386,7 +386,7 @@ function vEnde() {
   const proz = (s) => `${Math.round(s.wert * 100)} % lagen daneben`;
   const jahre = (s) => `im Schnitt ${mehrzahl(s.wert, 'Jahr', 'Jahre')} daneben`;
   return `${leiste()}
-  <h1 style="text-align:center;margin:14px 0">${sieger.length > 1 ? 'Gleichstand: ' + sieger.map(esc).join(' & ') : sieger.length ? esc(sieger[0]) + ' gewinnt!' : 'Spiel vorbei'}</h1>
+  <h1 class="sieger" style="text-align:center;margin:14px 0">${sieger.length > 1 ? 'Gleichstand: ' + sieger.map(esc).join(' & ') : sieger.length ? esc(sieger[0]) + ' gewinnt!' : 'Spiel vorbei'}</h1>
   ${rangliste()}
   ${st ? `<div class="statgrid">${st.spieler.map(statKarte).join('')}</div>
   <div class="statgrid">
@@ -411,6 +411,7 @@ function render() {
   if (hinweis) html = `<div class="toast">${esc(hinweis)}</div>` + html;
   const korr = document.getElementById('korr')?.value;
   const offen = document.querySelector('details')?.open;
+  szene(app, Z && !zu ? [Z.phase, Z.runde?.nr, Z.klassik?.schritt, Z.klassik?.aktiv].join('|') : 'start');
   app.innerHTML = html;
   if (korr && document.getElementById('korr')) document.getElementById('korr').value = korr;
   if (offen && document.querySelector('details')) document.querySelector('details').open = true;

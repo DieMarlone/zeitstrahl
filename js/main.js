@@ -4,7 +4,7 @@ import * as sp from './spotify.js';
 import * as pl from './player.js';
 import * as D from './decks.js';
 import { KLASSIKER } from './songs.js';
-import { esc, lesen, schreiben, farbe, vinyl, icoPlay, icoPause, icoVorn, cover, api, GRAFIK, installHinweis, designSetzen, designWahl, gemerktesDesign } from './ui.js';
+import { esc, lesen, schreiben, farbe, vinyl, icoPlay, icoPause, icoVorn, cover, szene, api, GRAFIK, installHinweis, designSetzen, designWahl, gemerktesDesign } from './ui.js';
 
 const SPIEL_KEY = 'zeitstrahl-spiel';
 const SETUP_KEY = 'zeitstrahl-setup';
@@ -494,7 +494,7 @@ function vAufgeloest() {
 
 function vSieg() {
   const p = S.players[S.win] || G.aktiv(S);
-  return `<h1>${esc(p.n)} gewinnt!</h1><p class="mute">${p.cards.length} Karten richtig einsortiert.</p>
+  return `<h1 class="sieger">${esc(p.n)} gewinnt!</h1><p class="mute">${p.cards.length} Karten richtig einsortiert.</p>
   <div class="stage"><div class="rec">${vinyl}</div></div>
   ${S.players.slice().sort((a, b) => b.cards.length - a.cards.length).map((q) => `<div class="box"><b>${esc(q.n)}</b> · ${q.cards.length} Karten<div class="tl">${G.sortiert(S, q).map(karteK).join('')}</div></div>`).join('')}
   <button class="pri full" data-a="revanche">Revanche, gleiche Leute</button><button class="full" style="margin-top:10px" data-a="neu">Neues Spiel einrichten</button>`;
@@ -517,6 +517,8 @@ function render() {
   const fokus = document.activeElement?.id;
   const werte = {};
   for (const id of ['pl', 'cid', 'pw']) { const el = document.getElementById(id); if (el) werte[id] = el.value; }
+  if (ansicht === 'spiel' && S) szene(app, [S.phase, S.song, S.cur].join('|'));
+  else szene(app, ansicht);
   app.innerHTML = html;
   for (const [id, v] of Object.entries(werte)) { const el = document.getElementById(id); if (el) el.value = v; }
   if (fokus) document.getElementById(fokus)?.focus();
