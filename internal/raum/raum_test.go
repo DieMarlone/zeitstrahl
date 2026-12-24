@@ -627,3 +627,34 @@ func TestCoverErstNachAufloesen(t *testing.T) {
 		t.Fatal("altes Cover in neuer Runde")
 	}
 }
+
+func TestNaechsterSongWirdVorgeladen(t *testing.T) {
+	gesucht := make(chan string, 10)
+	m := NeuerManager(&memSpeicher{m: map[string][]byte{}}, Hooks{URIFuer: func(_ context.Context, _ string, s modell.Song) (string, error) {
+		gesucht <- s.T
+		return s.URI, nil
+	}})
+	code, _ := m.Erstellen("h", Einstellungen{}, testSongs(20), true)
+	m.Beitreten(code, "Anna", "")
+	host := &Client{Rolle: "host"}
+	m.Bearbeiten(code, host, Nachricht{A: "start"})
+	warten := func() string {
+		select {
+		case s := <-gesucht:
+			return s
+		case <-time.After(2 * time.Second):
+			t.Fatal("nichts gesucht")
+			return ""
+		}
+	}
+	warten()
+	vorab := warten()
+	m.Bearbeiten(code, host, Nachricht{A: "aufloesen"})
+	m.Bearbeiten(code, host, Nachricht{A: "weiter"})
+	e := m.hole(code)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if ist := e.r.Songs[e.r.Runde.Song].T; ist != vorab {
+		t.Errorf("vorgeladen %s, gespielt %s", vorab, ist)
+	}
+}

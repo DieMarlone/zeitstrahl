@@ -14,7 +14,7 @@ import (
 	"zeitstrahl/internal/modell"
 )
 
-const itunesAbstand = 3100 * time.Millisecond
+var itunesAbstand = 3100 * time.Millisecond
 
 type ITunesTreffer struct {
 	ArtistName  string `json:"artistName"`

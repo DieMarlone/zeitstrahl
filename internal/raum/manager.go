@@ -490,6 +490,15 @@ func (m *Manager) rundeVorbereiten(e *eintrag) {
 				e.uri = uri
 			}
 			m.sendenAlle(e)
+			// Nächsten Song schon suchen, das Ergebnis merkt sich der Dienst
+			if n := len(r.Deck); n > 0 {
+				naechster := r.Songs[r.Deck[n-1]]
+				go func() {
+					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+					defer cancel()
+					m.hooks.URIFuer(ctx, host, naechster)
+				}()
+			}
 		}()
 	}
 }

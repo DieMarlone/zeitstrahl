@@ -27,6 +27,7 @@ type Dienst struct {
 	http     *http.Client
 	mbLetzte time.Time
 	mbMu     sync.Mutex
+	mbAus    time.Time // nach einer Überlastung so lange gar nicht erst fragen
 	queue    chan deckRef
 	fMu      sync.Mutex
 	fortschr map[deckRef]*Fortschritt
@@ -418,7 +419,14 @@ func (d *Dienst) URIFuer(ctx context.Context, host string, s modell.Song) (strin
 
 // ---------- MusicBrainz-Warteschlange ----------
 
-const mbAbstand = 1100 * time.Millisecond
+var mbAbstand = 1100 * time.Millisecond
+
+// So lange gilt MusicBrainz nach einem Ausfall als weg, sonst wartet jeder einzelne Song darauf
+const mbSperre = 25 * time.Second
+
+const mbTimeout = 8 * time.Second
+
+var errMBAus = errors.New("MusicBrainz überlastet")
 
 // MusicBrainz antwortet bei Last oft mit 503, auch bei korrektem Abstand. Einmal kurz nachfassen,
 // danach übernimmt iTunes, statt lange zu warten.
@@ -427,6 +435,10 @@ var mbPausen = []time.Duration{2 * time.Second}
 func (d *Dienst) mbHolen(pfad string, ziel any) (bool, error) {
 	for versuch := 0; versuch <= len(mbPausen); versuch++ {
 		d.mbMu.Lock()
+		if time.Now().Before(d.mbAus) {
+			d.mbMu.Unlock()
+			return false, errMBAus
+		}
 		if w := time.Until(d.mbLetzte.Add(mbAbstand)); w > 0 {
 			time.Sleep(w)
 		}
@@ -436,14 +448,18 @@ func (d *Dienst) mbHolen(pfad string, ziel any) (bool, error) {
 		if strings.Contains(pfad, "?") {
 			sep = "&"
 		}
-		req, _ := http.NewRequest("GET", "https://musicbrainz.org/ws/2"+pfad+sep+"fmt=json", nil)
+		ctx, cancel := context.WithTimeout(context.Background(), mbTimeout)
+		req, _ := http.NewRequestWithContext(ctx, "GET", "https://musicbrainz.org/ws/2"+pfad+sep+"fmt=json", nil)
 		req.Header.Set("Accept", "application/json")
 		req.Header.Set("User-Agent", d.UserAgent)
 		res, err := d.http.Do(req)
 		if err != nil {
+			cancel()
+			d.mbSperren()
 			return false, err
 		}
 		func() {
+			defer cancel()
 			defer res.Body.Close()
 			if res.StatusCode == 200 {
 				err = json.NewDecoder(res.Body).Decode(ziel)
@@ -454,7 +470,6 @@ func (d *Dienst) mbHolen(pfad string, ziel any) (bool, error) {
 			return false, nil
 		case res.StatusCode == 503:
 			if versuch < len(mbPausen) {
-				d.pauseBis(time.Now().Add(mbPausen[versuch]))
 				time.Sleep(mbPausen[versuch])
 			}
 			continue
@@ -463,7 +478,14 @@ func (d *Dienst) mbHolen(pfad string, ziel any) (bool, error) {
 		}
 		return true, err
 	}
-	return false, errors.New("MusicBrainz überlastet")
+	d.mbSperren()
+	return false, errMBAus
+}
+
+func (d *Dienst) mbSperren() {
+	d.mbMu.Lock()
+	d.mbAus = time.Now().Add(mbSperre)
+	d.mbMu.Unlock()
 }
 
 func cacheSchluessel(s modell.Song) string {
@@ -568,66 +590,90 @@ func (d *Dienst) setze(ref deckRef, f Fortschritt) {
 	d.fMu.Unlock()
 }
 
-// Wenn MusicBrainz länger ausfällt: Deck pausieren statt abbrechen
+// Songs, die weder MusicBrainz noch iTunes liefert, kommen ans Ende und werden nach diesen Pausen nochmal versucht
 var mbRunden = []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute}
 
 func (d *Dienst) arbeiter() {
 	for ref := range d.queue {
-		dk, ok := d.Store.Deck(ref.host, ref.id)
-		if !ok {
-			d.setze(ref, Fortschritt{})
-			continue
+		d.deckAbarbeiten(ref)
+	}
+}
+
+// jahrSuchen: erst MusicBrainz, wenn das ausfällt iTunes. Fehler heißt: später nochmal.
+func (d *Dienst) jahrSuchen(s modell.Song) (*int, string, error) {
+	y, err := d.MBJahr(s)
+	if err == nil {
+		return y, "", nil
+	}
+	iy, ierr := d.ITunesJahrFuer(s)
+	if ierr != nil {
+		log.Printf("iTunes: %v", ierr)
+	} else if iy != nil {
+		return iy, "itunes", nil
+	}
+	return nil, "", err
+}
+
+func (d *Dienst) deckAbarbeiten(ref deckRef) {
+	dk, ok := d.Store.Deck(ref.host, ref.id)
+	if !ok {
+		d.setze(ref, Fortschritt{})
+		return
+	}
+	var offen []modell.Song
+	for _, s := range dk.Songs {
+		if s.Status == "" {
+			offen = append(offen, s)
 		}
-		gesamt := len(dk.Songs)
-		fertig := 0
-		for _, s := range dk.Songs {
-			if s.Status != "" {
-				fertig++
-			}
-		}
-		d.setze(ref, Fortschritt{Fertig: fertig, Gesamt: gesamt, Laeuft: true})
-		fehler := ""
-		for i := range dk.Songs {
-			if dk.Songs[i].Status != "" {
+	}
+	gesamt := len(dk.Songs)
+	fertig := gesamt - len(offen)
+	d.setze(ref, Fortschritt{Fertig: fertig, Gesamt: gesamt, Laeuft: true})
+	for runde := 0; ; runde++ {
+		var nochmal []modell.Song
+		var letzter error
+		for _, s := range offen {
+			y, quelle, err := d.jahrSuchen(s)
+			if err != nil {
+				nochmal, letzter = append(nochmal, s), err
 				continue
 			}
-			y, err := d.MBJahr(dk.Songs[i])
-			quelle := ""
-			if err != nil {
-				if iy, ierr := d.ITunesJahrFuer(dk.Songs[i]); ierr == nil && iy != nil {
-					y, err, quelle = iy, nil, "itunes"
-				} else if ierr != nil {
-					log.Printf("iTunes: %v", ierr)
-				}
+			if !d.jahrEintragen(ref, s.URI, y, quelle) {
+				d.setze(ref, Fortschritt{})
+				return
 			}
-			for runde := 0; err != nil && runde < len(mbRunden); runde++ {
-				log.Printf("MusicBrainz: %v, neuer Versuch in %s", err, mbRunden[runde])
-				d.setze(ref, Fortschritt{Fertig: fertig, Gesamt: gesamt, Laeuft: true, Fehler: "MusicBrainz ist gerade überlastet. Ich warte kurz und mache dann von allein weiter."})
-				d.pauseBis(time.Now().Add(mbRunden[runde]))
-				time.Sleep(mbRunden[runde])
-				y, err = d.MBJahr(dk.Songs[i])
-			}
-			if err != nil {
-				log.Printf("MusicBrainz: %v", err)
-				fehler = "MusicBrainz antwortet gerade nicht. Später nochmal „Jahre prüfen“."
-				break
-			}
-			// Deck frisch laden, falls inzwischen korrigiert oder gelöscht wurde
-			aktuell, ok := d.Store.Deck(ref.host, ref.id)
-			if !ok {
-				break
-			}
-			for k := range aktuell.Songs {
-				if aktuell.Songs[k].URI == dk.Songs[i].URI && aktuell.Songs[k].Status == "" {
-					aktuell.Songs[k].MBY = y
-					aktuell.Songs[k].PQ = quelle
-					aktuell.Songs[k].Y, aktuell.Songs[k].Status = Entscheide(aktuell.Songs[k].SY, y)
-				}
-			}
-			d.Store.DeckSpeichern(aktuell)
 			fertig++
 			d.setze(ref, Fortschritt{Fertig: fertig, Gesamt: gesamt, Laeuft: true})
 		}
-		d.setze(ref, Fortschritt{Fertig: fertig, Gesamt: gesamt, Fehler: fehler})
+		if len(nochmal) == 0 {
+			d.setze(ref, Fortschritt{Fertig: fertig, Gesamt: gesamt})
+			return
+		}
+		if runde == len(mbRunden) {
+			log.Printf("MusicBrainz: %v, %d Songs bleiben offen", letzter, len(nochmal))
+			d.setze(ref, Fortschritt{Fertig: fertig, Gesamt: gesamt, Fehler: "MusicBrainz antwortet gerade nicht. Später nochmal „Jahre prüfen“."})
+			return
+		}
+		offen = nochmal
+		log.Printf("MusicBrainz: %v, %d Songs nochmal in %s", letzter, len(offen), mbRunden[runde])
+		d.setze(ref, Fortschritt{Fertig: fertig, Gesamt: gesamt, Laeuft: true, Fehler: "MusicBrainz ist gerade überlastet. Ich warte kurz und mache dann von allein weiter."})
+		d.pauseBis(time.Now().Add(mbRunden[runde]))
+		time.Sleep(mbRunden[runde])
 	}
+}
+
+// jahrEintragen lädt das Deck frisch, falls inzwischen korrigiert wurde. false: Deck gelöscht.
+func (d *Dienst) jahrEintragen(ref deckRef, uri string, y *int, quelle string) bool {
+	dk, ok := d.Store.Deck(ref.host, ref.id)
+	if !ok {
+		return false
+	}
+	for k := range dk.Songs {
+		if s := &dk.Songs[k]; s.URI == uri && s.Status == "" {
+			s.MBY, s.PQ = y, quelle
+			s.Y, s.Status = Entscheide(s.SY, y)
+		}
+	}
+	d.Store.DeckSpeichern(dk)
+	return true
 }

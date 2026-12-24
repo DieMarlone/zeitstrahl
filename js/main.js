@@ -633,7 +633,7 @@ async function importieren(eingabe) {
     const d = await D.playlistImportieren(eingabe);
     if (!E.decks.includes(d.id)) E.decks.push(d.id);
     sichernSetup();
-    U.info = `„${d.name}“ geladen: ${d.anzahl} Songs${d.uebersprungen ? `, ${d.uebersprungen} übersprungen (lokale Dateien, Podcasts)` : ''}. Jahre werden jetzt geprüft.`;
+    U.info = `„${d.name}“ geladen: ${d.anzahl} Songs${d.uebersprungen ? `, ${d.uebersprungen} übersprungen (lokale Dateien, Podcasts)` : ''}. Ihr könnt schon losspielen, die Jahre werden nebenbei geprüft.`;
     U.playlists = null;
   } catch (e) { U.fehler = e.message; }
   U.busy = false;
