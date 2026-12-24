@@ -55,6 +55,8 @@ Gespielt wird mit dem Spotify-Account des Hosts (Premium). Mitspieler brauchen k
 
 Spotify lässt den Login nur über `http://127.0.0.1` oder HTTPS zu. Steht der Server woanders: `ssh -L 8080:127.0.0.1:8080 benutzer@server`, dann `http://127.0.0.1:8080` öffnen.
 
+Im portablen Modus reicht eine Anmeldung am Server-Rechner: Alle Geräte im WLAN können damit Spiele leiten und nutzen dieselben Decks. Wer im WLAN ist, kommt also auch an den Spotify-Zugang. Abmelden am Server-Rechner gilt für alle.
+
 Im Development Mode der Spotify-App dürfen nur Accounts hosten, die dort unter „User Management“ eingetragen sind.
 
 ## Betriebsarten

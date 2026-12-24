@@ -149,6 +149,14 @@ func (s *Store) Token(host string, ziel any) bool {
 	return err == nil && json.Unmarshal(b, ziel) == nil
 }
 
+// SpotifyHost: das zuletzt benutzte Konto, das noch angemeldet ist
+func (s *Store) SpotifyHost() string {
+	var id string
+	s.db.QueryRow(`SELECT h.id FROM hosts h LEFT JOIN sitzungen z ON z.host=h.id
+		WHERE h.id LIKE 'sp:%' AND length(h.token) > 0 GROUP BY h.id ORDER BY MAX(z.zuletzt) DESC, h.erstellt DESC LIMIT 1`).Scan(&id)
+	return id
+}
+
 func zufallsID(n int) string {
 	b := make([]byte, n)
 	rand.Read(b)

@@ -92,7 +92,7 @@ function vSpotify() {
     <p class="hinweis">Spotify-App einmal öffnen und kurz was abspielen, dann zurück hierher. Erst dann taucht das Gerät auf.</p>
     <button class="full" data-a="geraete" ${U.geraeteLaden ? 'disabled' : ''}>Geräte neu laden</button>`;
   }
-  return `<div class="box"><div class="status"><b>Spotify: ${esc(k.name)}</b><button data-a="abmelden" style="min-height:40px;font-size:14px">Abmelden</button></div>${premium}
+  return `<div class="box"><div class="status"><b>Spotify: ${esc(k.name)}</b>${k.abmelden ? '<button data-a="abmelden" style="min-height:40px;font-size:14px">Abmelden</button>' : ''}</div>${premium}
   ${pl.sdkMoeglich() ? `<label class="schalter"><input type="checkbox" data-f="sdk" ${E.modus === 'sdk' ? 'checked' : ''}> Im Browser abspielen (Laptop an der Box)</label>` : ''}
   ${wiedergabe}
   <label class="schalter"><input type="checkbox" data-f="zufall" ${E.zufallsStart ? 'checked' : ''}> Irgendwo zwischen Sekunde 30 und 60 starten</label>
@@ -282,7 +282,7 @@ function vEinrichtung() {
       <p class="mute small">Premium ist Pflicht, sonst spielt Spotify nichts ab. Mitspieler brauchen kein Spotify.</p>
       <button class="pri full play" data-a="anmelden">Mit Spotify anmelden</button>
       ${i.clientIdAusConfig ? '' : '<button class="leise" data-a="cidNeu">Client ID ändern</button>'}${ohne}`
-      : `<h1>Am Server-Rechner anmelden</h1><p>Spotify erlaubt den Login nur dort. Öffne:</p>${kopierzeile(i.lokaleAdresse)}${ohne}`;
+      : `<h1>Am Server-Rechner anmelden</h1><p>Spotify erlaubt den Login nur dort. Öffne:</p>${kopierzeile(i.lokaleAdresse)}<p class="mute small">Einmal reicht, das gilt dann für alle Geräte im WLAN. Danach diese Seite neu laden. Nur mitspielen? Dann einfach den QR-Code vom Spielbrett scannen.</p>${ohne}`;
   } else if (k === 'ton') {
     const kk = i.spotify;
     const sdk = modus() === 'sdk';

@@ -199,6 +199,23 @@ func (s *Server) mussHost(w http.ResponseWriter, r *http.Request) (string, bool)
 	return h, true
 }
 
+// Konto: Host-ID, deren Spotify-Zugang und Decks gelten. Im portablen Modus nutzen alle Geräte im Netz
+// die Anmeldung vom Server-Rechner mit. Räume gehören weiter der Sitzung, die sie eröffnet hat,
+// sonst käme jeder Mitspieler in die Host-Ansicht mit den Lösungen.
+func (s *Server) Konto(h string) string {
+	if s.cfg.Portable() && strings.HasPrefix(h, "anon:") {
+		if k := s.st.SpotifyHost(); k != "" {
+			return k
+		}
+	}
+	return h
+}
+
+func (s *Server) mussKonto(w http.ResponseWriter, r *http.Request) (string, bool) {
+	h, ok := s.mussHost(w, r)
+	return s.Konto(h), ok
+}
+
 // ---------- Anmeldung ----------
 
 func (s *Server) ich(w http.ResponseWriter, r *http.Request) {
@@ -220,10 +237,11 @@ func (s *Server) ich(w http.ResponseWriter, r *http.Request) {
 	if l, lh, ok := s.raeume.Laufend(); ok {
 		v["laufend"] = map[string]any{"code": l.Code, "modus": l.Modus, "phase": l.Phase, "eigener": h != "" && lh == h}
 	}
-	if strings.HasPrefix(h, "sp:") {
-		if hd, ok := s.st.Host(h); ok {
+	if k := s.Konto(h); strings.HasPrefix(k, "sp:") {
+		if hd, ok := s.st.Host(k); ok {
 			var t spotify.Token
-			v["spotify"] = map[string]any{"name": hd.Name, "produkt": hd.Produkt, "verbunden": s.st.Token(h, &t)}
+			v["spotify"] = map[string]any{"name": hd.Name, "produkt": hd.Produkt, "verbunden": s.st.Token(k, &t),
+				"abmelden": k == h || s.lokal(r)}
 		}
 	}
 	jsonAntwort(w, 200, v)
@@ -247,6 +265,12 @@ func (s *Server) passwortLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) abmelden(w http.ResponseWriter, r *http.Request) {
+	// Am Server-Rechner gilt das Abmelden für alle, sonst wäre man über das gemeinsame Konto gleich wieder drin
+	if s.cfg.Portable() && s.lokal(r) {
+		if k := s.Konto(s.host(w, r, false)); strings.HasPrefix(k, "sp:") {
+			s.st.TokenSpeichern(k, nil)
+		}
+	}
 	if c, err := r.Cookie(sitzungsCookie); err == nil {
 		s.st.SitzungLoeschen(c.Value)
 	}
@@ -343,7 +367,7 @@ func (s *Server) spotifyCallback(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) spotifyToken(w http.ResponseWriter, r *http.Request) {
-	h, ok := s.mussHost(w, r)
+	h, ok := s.mussKonto(w, r)
 	if !ok {
 		return
 	}
@@ -369,7 +393,7 @@ type deckInfo struct {
 }
 
 func (s *Server) decks(w http.ResponseWriter, r *http.Request) {
-	h, ok := s.mussHost(w, r)
+	h, ok := s.mussKonto(w, r)
 	if !ok {
 		return
 	}
@@ -400,7 +424,7 @@ func (s *Server) decks(w http.ResponseWriter, r *http.Request) {
 
 // Songliste mit Jahren: nur für die Spielleitung, Spoiler
 func (s *Server) deck(w http.ResponseWriter, r *http.Request) {
-	h, ok := s.mussHost(w, r)
+	h, ok := s.mussKonto(w, r)
 	if !ok {
 		return
 	}
@@ -414,7 +438,7 @@ func (s *Server) deck(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deckLoeschen(w http.ResponseWriter, r *http.Request) {
-	h, ok := s.mussHost(w, r)
+	h, ok := s.mussKonto(w, r)
 	if !ok {
 		return
 	}
@@ -423,7 +447,7 @@ func (s *Server) deckLoeschen(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deckPruefen(w http.ResponseWriter, r *http.Request) {
-	h, ok := s.mussHost(w, r)
+	h, ok := s.mussKonto(w, r)
 	if !ok {
 		return
 	}
@@ -432,7 +456,7 @@ func (s *Server) deckPruefen(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deckAuswahl(w http.ResponseWriter, r *http.Request) {
-	h, ok := s.mussHost(w, r)
+	h, ok := s.mussKonto(w, r)
 	if !ok {
 		return
 	}
@@ -449,7 +473,7 @@ func (s *Server) deckAuswahl(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) importieren(w http.ResponseWriter, r *http.Request) {
-	h, ok := s.mussHost(w, r)
+	h, ok := s.mussKonto(w, r)
 	if !ok {
 		return
 	}
@@ -469,7 +493,7 @@ func (s *Server) importieren(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) playlists(w http.ResponseWriter, r *http.Request) {
-	h, ok := s.mussHost(w, r)
+	h, ok := s.mussKonto(w, r)
 	if !ok {
 		return
 	}
@@ -486,7 +510,7 @@ func (s *Server) playlists(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) korrektur(w http.ResponseWriter, r *http.Request) {
-	h, ok := s.mussHost(w, r)
+	h, ok := s.mussKonto(w, r)
 	if !ok {
 		return
 	}
@@ -515,12 +539,12 @@ type songAuswahl struct {
 func (s *Server) songs(w http.ResponseWriter, r *http.Request) {
 	var d songAuswahl
 	lesenJSON(r, &d)
-	h := s.host(w, r, true)
+	h := s.Konto(s.host(w, r, true))
 	jsonAntwort(w, 200, s.musik.SpielSongs(h, d.Sprachen, d.Decks))
 }
 
 func (s *Server) uri(w http.ResponseWriter, r *http.Request) {
-	h, ok := s.mussHost(w, r)
+	h, ok := s.mussKonto(w, r)
 	if !ok {
 		return
 	}
@@ -556,9 +580,10 @@ func (s *Server) raumErstellen(w http.ResponseWriter, r *http.Request) {
 		fehler(w, 409, "Es läuft schon ein Spiel (Raum "+l.Code+"). Spiel mit oder beende es dort zuerst.")
 		return
 	}
-	songs := s.musik.SpielSongs(h, d.Sprachen, d.Decks)
+	k := s.Konto(h)
+	songs := s.musik.SpielSongs(k, d.Sprachen, d.Decks)
 	var t spotify.Token
-	mitSpotify := strings.HasPrefix(h, "sp:") && s.st.Token(h, &t)
+	mitSpotify := strings.HasPrefix(k, "sp:") && s.st.Token(k, &t)
 	code, err := s.raeume.Erstellen(h, d.Einst, songs, mitSpotify)
 	if err != nil {
 		fehler(w, 400, err.Error())

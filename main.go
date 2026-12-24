@@ -153,9 +153,11 @@ func starten() error {
 	}
 	md := musik.NeuerDienst(st, sp, klassiker, fmt.Sprintf("Zeitstrahl/%s ( %s )", version, kontakt))
 	rm := raum.NeuerManager(st, raum.Hooks{
-		URIFuer: func(ctx context.Context, host string, s modell.Song) (string, error) { return md.URIFuer(ctx, host, s) },
+		URIFuer: func(ctx context.Context, host string, s modell.Song) (string, error) {
+			return md.URIFuer(ctx, srv.Konto(host), s)
+		},
 		Korrektur: func(host string, s modell.Song, jahr int) {
-			md.SongAendern(host, s.Schluessel(), &jahr, false)
+			md.SongAendern(srv.Konto(host), s.Schluessel(), &jahr, false)
 		},
 		SpielSpeichern: func(r *raum.Raum) (int64, error) { return st.SpielSpeichern(server.SpielDaten(r)) },
 	})
