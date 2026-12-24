@@ -349,20 +349,40 @@ func (d *Dienst) SpielSongs(host string, sprachen map[string]bool, deckIDs []str
 		}
 	}
 	alle = d.KorrekturenAnwenden(alle)
-	gesehen := map[string]bool{}
+	platz := map[string]int{}
+	manuell := map[string]bool{}
 	var out []modell.Song
 	for _, s := range alle {
 		if s.Y == nil {
 			continue
 		}
-		k := strings.ToLower(s.Schluessel())
-		if gesehen[k] {
+		k := liedSchluessel(s)
+		i, doppelt := platz[k]
+		if !doppelt {
+			platz[k], manuell[k] = len(out), s.Status == "manuell"
+			out = append(out, modell.Song{URI: s.URI, T: s.T, A: s.A, Y: s.Y, Datei: s.Datei})
 			continue
 		}
-		gesehen[k] = true
-		out = append(out, modell.Song{URI: s.URI, T: s.T, A: s.A, Y: s.Y, Datei: s.Datei})
+		// Von mehreren Fassungen zählt das früheste Jahr, ein von Hand korrigiertes geht vor
+		switch hand := s.Status == "manuell"; {
+		case hand && !manuell[k]:
+			out[i].Y, manuell[k] = s.Y, true
+		case hand == manuell[k] && *s.Y < *out[i].Y:
+			out[i].Y = s.Y
+		}
 	}
 	return out
+}
+
+// liedSchluessel ist für alle Fassungen eines Lieds gleich: Spotify führt Single, Album, Remaster
+// und Sampler als eigene Tracks mit eigener URI.
+func liedSchluessel(s modell.Song) string {
+	t, a := Normal(BereinigeTitel(s.T)), Normal(ErsterKuenstler(s.A))
+	if t == "" || a == "" {
+		// z. B. japanische oder kyrillische Titel, davon bleibt in Normal nichts übrig
+		return strings.ToLower(s.Schluessel())
+	}
+	return a + "|" + t
 }
 
 // URIFuer: Klassiker-Songs haben keine URI, die holen wir einmal über die Suche und merken sie uns
