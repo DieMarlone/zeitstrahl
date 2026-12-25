@@ -404,6 +404,42 @@ func (m *Manager) Bearbeiten(code string, c *Client, n Nachricht) error {
 	return nil
 }
 
+// HostVerbunden: ist das Spielbrett gerade offen?
+func (m *Manager) HostVerbunden(code string) bool {
+	e := m.hole(code)
+	if e == nil {
+		return false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for c := range e.clients {
+		if c.Rolle == "host" {
+			return true
+		}
+	}
+	return false
+}
+
+// Abbrechen beendet ein Spiel von außen, wenn niemand mehr ans Spielbrett kommt. Gespielte Runden zählen
+// wie beim normalen Beenden, eine Lobby wird geschlossen. Wer das darf, entscheidet der Server.
+func (m *Manager) Abbrechen(code string) error {
+	e := m.hole(code)
+	if e == nil {
+		return ErrKeinRaum
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	switch e.r.Phase {
+	case PhaseEnde:
+	case PhaseLobby:
+		m.schliessen(e)
+	default:
+		e.r.Beenden()
+		m.geaendert(e)
+	}
+	return nil
+}
+
 func (m *Manager) schliessen(e *eintrag) {
 	if e.timer != nil {
 		e.timer.Stop()

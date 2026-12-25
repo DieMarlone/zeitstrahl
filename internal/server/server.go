@@ -92,6 +92,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/raeume", s.raeumeVonHost)
 	mux.HandleFunc("GET /api/raum/{code}", s.raumInfo)
 	mux.HandleFunc("POST /api/raum/{code}/beitreten", s.raumBeitreten)
+	mux.HandleFunc("POST /api/raum/{code}/beenden", s.raumBeenden)
 	mux.HandleFunc("GET /api/raum/{code}/cover/{id}", s.raumCover)
 	mux.HandleFunc("GET /api/cover/{track}", s.trackCover)
 	mux.HandleFunc("GET /ws/{code}", s.ws)
@@ -242,7 +243,8 @@ func (s *Server) ich(w http.ResponseWriter, r *http.Request) {
 		v["lokaleAdresse"] = "http://127.0.0.1:" + port
 	}
 	if l, lh, ok := s.raeume.Laufend(); ok {
-		v["laufend"] = map[string]any{"code": l.Code, "modus": l.Modus, "phase": l.Phase, "eigener": h != "" && lh == h}
+		v["laufend"] = map[string]any{"code": l.Code, "modus": l.Modus, "phase": l.Phase, "eigener": h != "" && lh == h,
+			"beendbar": s.darfBeenden(r, h, l.Code)}
 	}
 	if k := s.Konto(h); strings.HasPrefix(k, "sp:") {
 		if hd, ok := s.st.Host(k); ok {
@@ -619,7 +621,7 @@ func (s *Server) raumErstellen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if l, _, ok := s.raeume.Laufend(); ok {
-		fehler(w, 409, "Es läuft schon ein Spiel (Raum "+l.Code+"). Spiel mit oder beende es dort zuerst.")
+		fehler(w, 409, "Es läuft schon ein Spiel (Raum "+l.Code+"). Spiel mit oder beende es auf der Startseite.")
 		return
 	}
 	k := s.Konto(h)
@@ -655,6 +657,31 @@ func (s *Server) raumInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	jsonAntwort(w, 200, map[string]any{"code": i.Code, "modus": i.Modus, "phase": i.Phase,
 		"host": s.raeume.IstHost(code, s.host(w, r, false)), "beitritt": s.beitrittsBasis(r) + "/r/" + code})
+}
+
+// darfBeenden: eigener Raum und Server-Rechner immer. Alle anderen, die ein Spiel leiten dürfen, erst wenn
+// das Spielbrett nicht mehr offen ist, sonst könnte jeder Gast ein laufendes Spiel abbrechen.
+func (s *Server) darfBeenden(r *http.Request, h, code string) bool {
+	return s.raeume.IstHost(code, h) || s.lokal(r) || (h != "" && !s.raeume.HostVerbunden(code))
+}
+
+func (s *Server) raumBeenden(w http.ResponseWriter, r *http.Request) {
+	// Eigener Header: fremde Webseiten können ihn nicht setzen
+	if r.Header.Get("X-Zeitstrahl") != "beenden" {
+		fehler(w, 403, "Ungültige Anfrage.")
+		return
+	}
+	code := strings.ToUpper(r.PathValue("code"))
+	if !s.darfBeenden(r, s.host(w, r, true), code) {
+		fehler(w, 403, "Das Spielbrett ist noch offen. Beende das Spiel dort oder am Server-Rechner.")
+		return
+	}
+	if err := s.raeume.Abbrechen(code); err != nil {
+		fehler(w, 404, err.Error())
+		return
+	}
+	log.Printf("Raum %s von der Startseite aus beendet", code)
+	jsonAntwort(w, 200, map[string]bool{"ok": true})
 }
 
 func (s *Server) raumBeitreten(w http.ResponseWriter, r *http.Request) {

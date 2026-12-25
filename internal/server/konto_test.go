@@ -23,6 +23,8 @@ type geraet struct {
 	h      http.Handler
 	ip     string
 	cookie *http.Cookie
+	kopf   string // X-Zeitstrahl
+	rm     *raum.Manager
 }
 
 func (g *geraet) ruf(methode, pfad, body string, ziel any) int {
@@ -30,6 +32,9 @@ func (g *geraet) ruf(methode, pfad, body string, ziel any) int {
 	r := httptest.NewRequest(methode, pfad, strings.NewReader(body))
 	r.RemoteAddr = g.ip + ":5000"
 	r.Host = "192.168.1.20:8080"
+	if g.kopf != "" {
+		r.Header.Set("X-Zeitstrahl", g.kopf)
+	}
 	if g.cookie != nil {
 		r.AddCookie(g.cookie)
 	}
@@ -71,8 +76,8 @@ func aufbau(t *testing.T, modus string) (pc, handy, gast *geraet) {
 	md := musik.NeuerDienst(st, sp, []modell.Song{{T: "Alt", A: "Band", Y: modell.IntP(1970), L: "en"}}, "test")
 	rm := raum.NeuerManager(st, raum.Hooks{URIFuer: func(context.Context, string, modell.Song) (string, error) { return "", nil }})
 	h := Neu(&config.Config{Modus: modus, Passwort: "geheim"}, st, sp, md, rm, fstest.MapFS{}, "test").Handler()
-	return &geraet{t: t, h: h, ip: "127.0.0.1", cookie: &http.Cookie{Name: sitzungsCookie, Value: id}},
-		&geraet{t: t, h: h, ip: "192.168.1.30"}, &geraet{t: t, h: h, ip: "192.168.1.31"}
+	return &geraet{t: t, h: h, ip: "127.0.0.1", cookie: &http.Cookie{Name: sitzungsCookie, Value: id}, rm: rm},
+		&geraet{t: t, h: h, ip: "192.168.1.30", rm: rm}, &geraet{t: t, h: h, ip: "192.168.1.31", rm: rm}
 }
 
 func TestAnmeldungGiltFuerAlleGeraete(t *testing.T) {

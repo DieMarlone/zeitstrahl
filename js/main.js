@@ -95,7 +95,7 @@ function vSpotify() {
     <button class="full" data-a="geraete" ${U.geraeteLaden ? 'disabled' : ''}>Geräte neu laden</button>`;
   }
   return `<div class="box"><div class="status"><b>Spotify: ${esc(k.name)}</b>${k.abmelden ? '<button data-a="abmelden" style="min-height:40px;font-size:14px">Abmelden</button>' : ''}</div>${premium}
-  ${pl.sdkMoeglich() ? `<label class="schalter"><input type="checkbox" data-f="sdk" ${E.modus === 'sdk' ? 'checked' : ''}> Im Browser abspielen (Laptop an der Box)</label>` : ''}
+  ${pl.sdkMoeglich() ? `<label class="schalter"><input type="checkbox" data-f="sdk" ${E.modus === 'sdk' ? 'checked' : ''}> Im Browser abspielen (Laptop an der Box)</label>` : pl.sdkHinweis()}
   ${wiedergabe}
   <label class="schalter"><input type="checkbox" data-f="zufall" ${E.zufallsStart ? 'checked' : ''}> Irgendwo zwischen Sekunde 30 und 60 starten</label>
   <p class="mute small">Damit das Intro nicht alles verrät.</p></div>`;
@@ -237,7 +237,9 @@ function vLaufend(l) {
     <a class="wahl" href="/j?c=${esc(l.code)}">${GRAFIK.handy}<b>Mitspielen</b><span>Mit deinem Handy in Raum ${esc(l.code)} einsteigen.</span></a>
     ${l.eigener ? `<a class="wahl" href="/h/${esc(l.code)}">${GRAFIK.gross}<b>Zum Spielbrett</b><span>Zurück zum großen Bildschirm dieses Spiels.</span></a>` : ''}
   </div>
-  <p class="mute small">Der Server spielt über ein Spotify-Konto, darum läuft immer nur ein Spiel. Ein neues geht, wenn dieses beendet ist.</p></div>`;
+  <p class="mute small">Der Server spielt über ein Spotify-Konto, darum läuft immer nur ein Spiel. Ein neues geht, wenn dieses beendet ist.</p>
+  ${l.beendbar ? `<button class="full" data-a="spielBeenden" data-id="${esc(l.code)}">${U.sicher === 'ende' + l.code ? 'Wirklich für alle beenden?' : 'Spiel beenden'}</button>`
+    : '<p class="mute small">Beenden geht am Spielbrett oder am Server-Rechner. Ist das Spielbrett zu, geht es auch hier: Seite neu laden.</p>'}</div>`;
 }
 
 function vStart() {
@@ -366,6 +368,7 @@ function vEinrichtung() {
       ${pl.sdkMoeglich() ? `<button class="wahl ${sdk ? 'an' : ''}" data-a="einrTon" data-k="sdk" aria-pressed="${sdk}">${GRAFIK.gross}<b>Dieser Browser</b><span>Laptop oder PC hängt an der Box. Einfachste Variante.</span></button>` : ''}
       <button class="wahl ${!sdk ? 'an' : ''}" data-a="einrTon" data-k="connect" aria-pressed="${!sdk}">${GRAFIK.handy}<b>Anderes Gerät</b><span>Musikbox, Handy oder Fernseher mit Spotify. Das Spielbrett kann woanders sein.</span></button>
     </div>
+    ${pl.sdkHinweis()}
     ${sdk ? '' : `<div class="box"><label for="geraet" style="margin-top:0">Gerät</label>
       ${g == null ? `<p class="mute small">${U.geraeteLaden ? 'Suche Geräte …' : 'Noch keine Geräte geladen.'}</p>`
         : g.length ? `<select id="geraet"><option value="">Gerät wählen …</option>${g.map((d) => `<option value="${esc(d.id)}" ${d.id === pl.gemerktesGeraet() ? 'selected' : ''}>${esc(d.name)} (${esc(d.type)})</option>`).join('')}</select>`
@@ -813,7 +816,7 @@ app.addEventListener('click', async (e) => {
   if (!b || b.disabled) return;
   const a = b.dataset.a, i = +b.dataset.i, id = b.dataset.id;
   if (a !== 'ende') U.endeSicher = false;
-  if (a !== 'liste' && a !== 'loeschen' && a !== 'klassikerListe') U.sicher = null;
+  if (a !== 'liste' && a !== 'loeschen' && a !== 'klassikerListe' && a !== 'spielBeenden') U.sicher = null;
 
   switch (a) {
     // Einrichtung
@@ -874,6 +877,14 @@ app.addEventListener('click', async (e) => {
       try { await D.deckPruefen(id); } catch (err) { U.songFehler = err.message; }
       decksLaden(); return;
     }
+    case 'spielBeenden':
+      if (U.sicher !== 'ende' + id) { U.sicher = 'ende' + id; break; }
+      U.sicher = null; U.fehler = ''; U.info = '';
+      try {
+        await api('/api/raum/' + encodeURIComponent(id) + '/beenden', { method: 'POST', headers: { 'X-Zeitstrahl': 'beenden' } });
+        U.info = 'Spiel beendet. Du kannst ein neues starten.';
+      } catch (err) { if (err.status !== 404) U.fehler = err.message; }
+      ichLaden(); return;
     case 'liste':
       if (U.sicher !== 'liste' + id) { U.sicher = 'liste' + id; break; }
       listeAuf(id); return;

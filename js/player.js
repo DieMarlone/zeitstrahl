@@ -8,7 +8,10 @@ export const istHandy = () =>
   /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
   (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
 
-export const sdkMoeglich = () => !istHandy();
+// Das SDK braucht einen sicheren Kontext: HTTPS oder 127.0.0.1, nicht http://192.168.…
+export const sdkMoeglich = () => !istHandy() && window.isSecureContext;
+export const sdkHinweis = () => (istHandy() || window.isSecureContext ? ''
+  : '<p class="hinweis">Direkt in diesem Browser kann Spotify hier nicht spielen. Das geht nur am Server-Rechner selbst oder über HTTPS. Nimm ein Gerät mit der Spotify-App, das kann auch dieser PC sein.</p>');
 
 export function gemerktesGeraet() {
   try { return localStorage.getItem(GERAET_KEY) || null; } catch { return null; }

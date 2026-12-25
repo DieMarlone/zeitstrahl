@@ -113,7 +113,7 @@ function tonZeile() {
   if (!Z.spotify) return '<p class="hinweis">Ohne Spotify: Musik läuft woanders. Den Titel kannst du dir pro Runde einzeln anzeigen lassen.</p>';
   const wahl = pl.sdkMoeglich() ? `<label>Wo läuft die Musik?</label><div class="chipwahl">
     <button class="${modus() === 'sdk' ? 'pri' : ''}" data-a="tonmodus" data-v="sdk" aria-pressed="${modus() === 'sdk'}">Dieser Browser</button>
-    <button class="${modus() === 'connect' ? 'pri' : ''}" data-a="tonmodus" data-v="connect" aria-pressed="${modus() === 'connect'}">Spotify-Gerät</button></div>` : '';
+    <button class="${modus() === 'connect' ? 'pri' : ''}" data-a="tonmodus" data-v="connect" aria-pressed="${modus() === 'connect'}">Spotify-Gerät</button></div>` : pl.sdkHinweis();
   if (modus() === 'sdk') {
     return wahl + (tonAn ? '<p class="mute small">Ton ist an: Dieser Browser spielt die Musik.</p>'
       : '<button class="full" data-a="ton" style="margin-top:10px">Ton testen</button><p class="mute small">Laptop an die Box. Soll die Musik woanders laufen, nimm „Spotify-Gerät“.</p>');
