@@ -417,3 +417,26 @@ h1.dran{font-size:clamp(34px,10vw,48px);margin-top:10px;color:var(--acc)}
 .listenkopf{display:grid;gap:8px;margin:12px 0}
 .listenkopf .chipwahl button{font-size:14px}
 .status .row>*{flex:1 1 90px;min-height:44px;font-size:14px}
+
+/* Startseite am PC: links Bühne und Start, rechts Songs und Einstellungen */
+@media(min-width:960px){
+  .wrap:has(>.start){max-width:1240px;padding-left:32px;padding-right:32px}
+  .start{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(32px,4vw,64px);align-items:start}
+  .start-rechts>:first-child{margin-top:8px}
+  .start .held-buehne{height:clamp(230px,42vh,400px)}
+  .start .held-rec{width:clamp(180px,34vh,330px)}
+  .start .held-titel{font-size:clamp(52px,6vw,80px)}
+  .start .held-text{font-size:18px}
+  .start .schweber{font-size:24px}
+}
+
+/* Nur wenn die linke Spalte ganz ins Fenster passt, sonst fehlen unten die Knöpfe */
+@media(min-width:960px) and (min-height:860px){.start-links{position:sticky;top:calc(var(--kopf) + 12px)}}
+
+/* Knöpfe geben beim Drücken nach */
+button:active:where(:not(:disabled)),.btn:active{transform:translateY(2px) scale(.98);filter:brightness(.88)}
+
+/* Bei reduzierter Bewegung dreht sich nur die Platte weiter, dafür langsam */
+@media(prefers-reduced-motion:reduce){
+  .rec svg.bild-platte,.rec .bild-kassette .spule{animation:spin 12s linear infinite!important}
+}

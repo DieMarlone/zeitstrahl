@@ -244,17 +244,17 @@ function vStart() {
   const i = U.ich;
   const l = i?.laufend;
   const einrOffen = i && !i.passwortNoetig && !W.fertig && !W.ohneSpotify && !angemeldet();
-  return `${vHeld()}
+  return `<div class="start"><div class="start-links">${vHeld()}
   ${meldungen()}
   ${l ? vLaufend(l) : `${einrOffen ? `<button class="box einr-hinweis" data-a="schritt" data-k="einrichtung"><b>Erst einrichten?</b><span class="mute small">Spotify verbinden und festlegen, wo die Musik läuft. Ich führ dich durch.</span><i class="pfeil" aria-hidden="true">›</i></button>` : ''}
   <div class="karten zwei">
     <button class="wahl" data-a="schritt" data-k="wie">${GRAFIK.gross}<b>Spiel leiten</b><span>Laptop an die Box oder ein Handy für alle. Hier wählst du Spiel und Songs.</span></button>
     <a class="wahl" href="/j">${GRAFIK.handy}<b>Mitspielen</b><span>Code vom großen Bildschirm eingeben und los.</span></a>
-  </div>`}
-  ${istHost() ? vSongs() : ''}
+  </div>`}</div>
+  <div class="start-rechts">${istHost() ? vSongs() : ''}
   ${installHinweis()}
   <div class="box"><b>Design</b><div style="margin-top:8px">${designWahl(gemerktesDesign())}</div></div>
-  ${vUpdate()}
+  ${vUpdate()}</div></div>
   <p class="fusszeile"><a href="/statistik">Statistik</a> · <button class="linkknopf" data-a="einrNeu">Einrichtung</button>${U.update?.erlaubt ? ` · <button class="linkknopf" data-a="updateSuchen">${U.updateSucht ? 'Suche …' : 'Nach Updates suchen'}</button>` : ''}${i?.version ? `<br><span class="mute small">Version ${esc(i.version)}</span>` : ''}</p>
   ${ticker()}`;
 }

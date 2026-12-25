@@ -96,6 +96,8 @@ export function korrekturWerte() {
 
 export const cover = (pfad) => (pfad ? `<img class="cover" src="${esc(pfad)}" alt="">` : '');
 // Ohne Bild lieber gar nichts zeigen als ein kaputtes Symbol
+// Ohne diesen Listener reagiert Safari auf dem iPhone nicht auf :active
+document.addEventListener('touchstart', () => {}, { passive: true });
 document.addEventListener('error', (e) => { if (e.target.classList?.contains('cover')) e.target.remove(); }, true);
 
 // Ohne Frist bliebe die Seite hängen, wenn das WLAN mittendrin weg ist
