@@ -29,6 +29,7 @@ type Fehler struct {
 	Status int
 	Reason string
 	Text   string
+	Warte  int // Sekunden, bei 429
 }
 
 func (e *Fehler) Error() string { return fmt.Sprintf("Spotify %d %s %s", e.Status, e.Reason, e.Text) }
@@ -230,9 +231,11 @@ func (c *Client) API(ctx context.Context, host, methode, pfad string, query url.
 			continue
 		case res.StatusCode == 429:
 			s, _ := strconv.Atoi(res.Header.Get("Retry-After"))
-			if s <= 0 || s > 10 {
-				s = min(10, max(s, 2))
+			// Nach vielen Anfragen sperrt Spotify auch mal für Stunden, darauf zu warten bringt nichts
+			if s > 10 {
+				return &Fehler{Status: 429, Reason: "rate", Text: "Spotify bremst gerade", Warte: s}
 			}
+			s = max(s, 2)
 			select {
 			case <-time.After(time.Duration(s) * time.Second):
 			case <-ctx.Done():

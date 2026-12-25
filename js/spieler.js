@@ -1,6 +1,6 @@
 // Spieler-Handy in „Alle raten“ und „Zeitstrahl parallel“: beitreten, tippen, Ergebnis sehen.
 // Vor dem Auflösen schickt der Server hierher nichts über den laufenden Song.
-import { szene, vinyl, esc, lesen, mehrzahl, schreiben, farbe, karte, cover, api, verbinden, wachHalten, fristAb, sekundenBis, MODUS_NAME, tokenPunkte, installHinweis, spielerFarbe, designSetzen } from './ui.js';
+import { szene, zeichnen, vinyl, esc, lesen, mehrzahl, schreiben, farbe, karte, cover, api, verbinden, wachHalten, fristAb, sekundenBis, MODUS_NAME, tokenPunkte, installHinweis, spielerFarbe, designSetzen } from './ui.js';
 
 const app = document.getElementById('app');
 let code = '';
@@ -267,12 +267,12 @@ function render(erzwingen = false) {
   const fokus = document.activeElement?.id;
   const sel = fokus && document.activeElement.selectionStart != null ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
   const offen = document.querySelector('details.wissen')?.open;
-  szene(app, Z && !zu ? [Z.phase, Z.runde?.nr, Z.klassik?.schritt, Z.klassik?.aktiv, Z.buzzer?.buzz?.id].join('|') : 'start');
-  app.innerHTML = html;
+  const wechsel = szene(app, Z && !zu ? [Z.phase, Z.runde?.nr, Z.klassik?.schritt, Z.klassik?.aktiv, Z.buzzer?.buzz?.id].join('|') : 'start');
+  zeichnen(app, html, wechsel);
   if (offen && document.querySelector('details.wissen')) document.querySelector('details.wissen').open = true;
   if (fokus) {
     const el = document.getElementById(fokus);
-    if (el) { el.focus(); if (sel && el.setSelectionRange) try { el.setSelectionRange(...sel); } catch { /* range */ } }
+    if (el && el !== document.activeElement) { el.focus(); if (sel && el.setSelectionRange) try { el.setSelectionRange(...sel); } catch { /* range */ } }
   }
 }
 

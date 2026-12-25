@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -147,6 +148,9 @@ func spotifyFehlerText(err error) (int, string) {
 		case f.Status == 401:
 			return 401, "Spotify-Anmeldung abgelaufen. Bitte neu anmelden."
 		case f.Status == 429:
+			if f.Warte > 90 {
+				return 429, fmt.Sprintf("Spotify bremst gerade. In etwa %d Minuten nochmal versuchen.", (f.Warte+59)/60)
+			}
 			return 429, "Spotify bremst gerade. Kurz warten und nochmal."
 		case f.Reason == "NOT_FOUND":
 			return 404, "Diesen Song findet Spotify nicht."
@@ -453,7 +457,10 @@ func (s *Server) deckLoeschen(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.st.DeckLoeschen(h, r.PathValue("id"))
+	if err := s.musik.DeckLoeschen(h, r.PathValue("id")); err != nil {
+		fehler(w, 500, "Löschen hat nicht geklappt.")
+		return
+	}
 	jsonAntwort(w, 200, map[string]bool{"ok": true})
 }
 
@@ -476,8 +483,11 @@ func (s *Server) deckAuswahl(w http.ResponseWriter, r *http.Request) {
 		An         bool   `json:"an"`
 	}
 	lesenJSON(r, &d)
-	if err := s.musik.Auswahl(h, r.PathValue("id"), d.Schluessel, d.An); err != nil {
+	if err := s.musik.Auswahl(h, r.PathValue("id"), d.Schluessel, d.An); errors.Is(err, musik.ErrDeckFehlt) {
 		fehler(w, 404, "Deck nicht gefunden.")
+		return
+	} else if err != nil {
+		fehler(w, 500, "Speichern hat nicht geklappt.")
 		return
 	}
 	jsonAntwort(w, 200, map[string]bool{"ok": true})
@@ -492,7 +502,8 @@ func (s *Server) importieren(w http.ResponseWriter, r *http.Request) {
 		Eingabe string `json:"eingabe"`
 	}
 	lesenJSON(r, &d)
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	// Läuft zu Ende, auch wenn das Handy zwischendurch die Verbindung verliert
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Minute)
 	defer cancel()
 	deck, ueb, err := s.musik.PlaylistImportieren(ctx, h, d.Eingabe)
 	if err != nil {
@@ -508,7 +519,9 @@ func (s *Server) playlists(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	l, err := s.musik.MeinePlaylists(r.Context(), h)
+	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+	defer cancel()
+	l, err := s.musik.MeinePlaylists(ctx, h)
 	if err != nil {
 		st, txt := spotifyFehlerText(err)
 		fehler(w, st, txt)

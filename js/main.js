@@ -4,7 +4,7 @@ import * as sp from './spotify.js';
 import * as pl from './player.js';
 import * as D from './decks.js';
 import { KLASSIKER } from './songs.js';
-import { esc, lesen, schreiben, farbe, vinyl, icoPlay, icoPause, icoVorn, cover, szene, korrekturForm, korrekturWerte, api, GRAFIK, installHinweis, designSetzen, designWahl, gemerktesDesign } from './ui.js';
+import { esc, lesen, schreiben, farbe, vinyl, icoPlay, icoPause, icoVorn, cover, szene, zeichnen, korrekturForm, korrekturWerte, api, GRAFIK, installHinweis, designSetzen, designWahl, gemerktesDesign } from './ui.js';
 
 const SPIEL_KEY = 'zeitstrahl-spiel';
 const SETUP_KEY = 'zeitstrahl-setup';
@@ -21,7 +21,9 @@ let ansicht = S ? 'spiel' : 'setup';
 const U = {
   fehler: '', info: '', ich: null, geraete: null, geraeteLaden: false, playlists: null, decks: [], liste: null,
   raeume: [], schritt: 'start', laeuft: false, spielFehler: '', nichtGefunden: false, picking: null,
-  sicher: null, endeSicher: false, busy: false
+  sicher: null, endeSicher: false, busy: false,
+  deckAuf: null, hinzu: false, plSuche: '', playlistsLaden: false, laedt: null, songInfo: '', songFehler: '',
+  suche: '', filter: 'alle', zeigen: 100
 };
 
 // Geführte Einrichtung beim ersten Start
@@ -111,10 +113,79 @@ function pruefAnzeige(fs) {
   <p class="small">${fs.warteSek ? '' : '<span class="dreher" aria-hidden="true"></span>'}${esc(text)}</p></div>`;
 }
 
+// Zahlen und Balken der Jahresprüfung ticken im Hintergrund. Sie werden nach dem Zeichnen eingesetzt,
+// damit nicht alle zwei Sekunden die Seite unter dem Finger neu gebaut wird.
+function pruefungFuellen() {
+  for (const el of app.querySelectorAll('[data-pruefung]')) {
+    const d = U.decks.find((x) => x.id === el.dataset.pruefung);
+    const html = d ? pruefAnzeige(d.fortschritt) : '';
+    if (el.stand !== html) { el.innerHTML = html; el.stand = html; }
+  }
+  for (const el of app.querySelectorAll('[data-deckinfo]')) {
+    const d = U.decks.find((x) => x.id === el.dataset.deckinfo);
+    const text = d ? deckInfo(d) : '';
+    if (el.textContent !== text) el.textContent = text;
+  }
+}
+
+const deckInfo = (d) => `${d.anzahl === d.gesamt ? d.anzahl : `${d.anzahl} von ${d.gesamt}`} Songs${d.offen ? ` · ${d.offen} Jahre ungeprüft` : ''}${d.unsicher ? ` · ${d.unsicher} unsicher` : ''}`;
+
 function deckZeile(d) {
-  const fs = d.fortschritt;
-  return `<label class="deck"><input type="checkbox" data-f="deck" data-id="${esc(d.id)}" ${E.decks.includes(d.id) ? 'checked' : ''}>
-  <div><b>${esc(d.name)}</b><span class="mute">${d.anzahl === d.gesamt ? d.anzahl : `${d.anzahl} von ${d.gesamt}`} Songs${fs?.laeuft ? ` · Jahre prüfen ${fs.fertig}/${fs.gesamt}` : d.offen ? ` · ${d.offen} Jahre ungeprüft` : ''}${d.unsicher ? ` · ${d.unsicher} unsicher` : ''}</span></div></label>`;
+  const auf = U.deckAuf === d.id;
+  const laedt = U.laedt === d.id;
+  return `<div class="deckkarte"><label class="deck"><input type="checkbox" id="deck-${esc(d.id)}" data-f="deck" data-id="${esc(d.id)}" ${E.decks.includes(d.id) ? 'checked' : ''}>
+  <div><b>${esc(d.name)}</b><span class="mute" data-deckinfo="${esc(d.id)}"></span></div></label>
+  <button class="mehr" data-a="deckAuf" data-id="${esc(d.id)}" aria-expanded="${auf}" aria-label="${esc(d.name)} verwalten">${auf ? '×' : '⋯'}</button>
+  <div class="pruefplatz" data-pruefung="${esc(d.id)}"></div>
+  ${auf ? `<div class="aktionen">
+    <button data-a="liste" data-id="${esc(d.id)}">${U.sicher === 'liste' + d.id ? 'Wirklich? Zeigt alle Titel!' : 'Songs ansehen und ändern (Spoiler!)'}</button>
+    <button data-a="importId" data-id="${esc(d.id)}" ${U.laedt || !angemeldet() ? 'disabled' : ''}>${laedt ? '<span class="dreher" aria-hidden="true"></span>Lade …' : 'Neu von Spotify laden'}</button>
+    <button data-a="pruefen" data-id="${esc(d.id)}">Jahre prüfen</button>
+    <button data-a="loeschen" data-id="${esc(d.id)}">${U.sicher === 'weg' + d.id ? 'Wirklich löschen?' : 'Löschen'}</button>
+  </div>` : ''}</div>`;
+}
+
+const SPRACHEN = { en: 'Klassiker International', de: 'Klassiker Deutsch' };
+
+function klassikerZeile(l) {
+  const host = istHost();
+  const auf = U.deckAuf === 'kl-' + l;
+  return `<div class="deckkarte"><label class="deck"><input type="checkbox" id="kl-${l}" data-f="sprache" data-l="${l}" ${E.sprachen[l] ? 'checked' : ''}>
+  <div><b>${SPRACHEN[l]}</b><span class="mute">${KLASSIKER.filter((s) => s.l === l).length} eingebaute Songs</span></div></label>
+  ${host ? `<button class="mehr" data-a="deckAuf" data-id="kl-${l}" aria-expanded="${auf}" aria-label="${SPRACHEN[l]} verwalten">${auf ? '×' : '⋯'}</button>` : ''}
+  ${host && auf ? `<div class="aktionen"><button data-a="klassikerListe">${U.sicher === 'klassiker' ? 'Wirklich? Zeigt alle Titel!' : 'Songs ansehen und ändern (Spoiler!)'}</button></div>` : ''}</div>`;
+}
+
+const songMeldung = () => `${U.songInfo ? `<p class="small" role="status"><b>${esc(U.songInfo)}</b></p>` : ''}${U.songFehler ? `<p class="fehler small" role="alert">${esc(U.songFehler)}</p>` : ''}`;
+
+function vHinzufuegen() {
+  if (!angemeldet()) return '<p class="mute small">Für eigene Playlists erst bei Spotify anmelden.</p><button class="full" data-a="einrNeu">Spotify einrichten</button>';
+  if (!U.hinzu) return '<button class="full" style="margin-top:10px" data-a="hinzu">+ Playlist hinzufügen</button>';
+  const such = U.plSuche.trim().toLowerCase();
+  const liste = (U.playlists || []).filter((p) => !such || p.name.toLowerCase().includes(such));
+  const da = new Set(U.decks.map((d) => d.id));
+  return `<div class="hinzu"><div class="status"><b>Playlist hinzufügen</b><button class="mehr" data-a="hinzu" aria-label="Schließen">×</button></div>
+  <label for="pl">Link einfügen</label>
+  <div class="eingabezeile"><input id="pl" placeholder="open.spotify.com/playlist/…" autocomplete="off" inputmode="url"><button class="pri" data-a="import" ${U.laedt ? 'disabled' : ''}>${U.laedt === 'link' ? 'Lade …' : 'Laden'}</button></div>
+  ${songMeldung()}
+  <label for="plsuche">Oder aus deinen Playlists</label>
+  ${U.playlistsLaden ? '<p class="mute small"><span class="dreher" aria-hidden="true"></span> Hole deine Playlists …</p>'
+    : U.playlists == null ? '<button class="full" data-a="meine">Meine Playlists laden</button>'
+    : `<input id="plsuche" type="search" placeholder="Suchen" autocomplete="off">
+  <div class="plwahl">${liste.map((p) => `<button data-a="importId" data-id="${esc(p.id)}" ${U.laedt || da.has(p.id) ? 'disabled' : ''}><b>${esc(p.name)}</b><span class="mute">${U.laedt === p.id ? '<span class="dreher" aria-hidden="true"></span>' : da.has(p.id) ? 'dabei ✓' : p.anzahl != null ? p.anzahl + ' Songs' : ''}</span></button>`).join('') || '<p class="mute small">Nichts gefunden.</p>'}</div>`}
+  <p class="mute small">Spotify gibt nur eigene Playlists her und solche, an denen du mitarbeitest. Alles andere erst in eine eigene kopieren.</p></div>`;
+}
+
+// Steht auf der Startseite und bei der Spiel-Einrichtung
+function vSongs() {
+  const nichts = !E.decks.length && !Object.keys(SPRACHEN).some((l) => E.sprachen[l]);
+  return `<div class="box songs"><b class="titel">Songs</b>
+  <p class="mute small">Haken setzen, was mitspielt. Über ⋯ verwalten.</p>
+  ${U.hinzu ? '' : songMeldung()}
+  ${Object.keys(SPRACHEN).map(klassikerZeile).join('')}
+  ${istHost() ? U.decks.map(deckZeile).join('') : ''}
+  ${nichts ? '<p class="fehler small">Nichts ausgewählt, so gibt es keine Songs zum Spielen.</p>' : ''}
+  ${istHost() ? vHinzufuegen() : ''}</div>`;
 }
 
 // Ablauf wie ein Assistent: Rolle → wie spielt ihr → welches Spiel → Songs und Einstellungen
@@ -134,7 +205,8 @@ function gehe(schritt) {
   render();
 }
 window.addEventListener('popstate', (e) => {
-  if (ansicht !== 'setup') return;
+  if (ansicht === 'spiel') return;
+  if (ansicht === 'liste') listeZu();
   U.schritt = e.state?.schritt || new URLSearchParams(location.search).get('s') || 'start';
   render();
 });
@@ -147,7 +219,7 @@ const titelWelle = (t) => [...t].map((z, i) => `<span style="--i:${i}">${esc(z)}
 
 function vHeld() {
   const schweber = [[1977, 6, 18], [1985, 78, 8], [1999, 86, 62], [2012, 2, 70], [1964, 40, 2]]
-    .map(([y, x, top], i) => `<span class="schweber" style="left:${x}%;top:${top}%;--d:${i * 0.7}s;background:${farbe(y)}">${y}</span>`).join('');
+    .map(([y, x, top], i) => `<span class="schweber" style="left:min(${x}%, 100% - 76px);top:${top}%;--d:${i * 0.7}s;background:${farbe(y)}">${y}</span>`).join('');
   return `<section class="held" aria-label="Zeitstrahl">
     <div class="held-buehne" aria-hidden="true">${schweber}<div class="rec held-rec">${vinyl}</div>
       <div class="eq">${'<i></i>'.repeat(7)}</div></div>
@@ -179,6 +251,7 @@ function vStart() {
     <button class="wahl" data-a="schritt" data-k="wie">${GRAFIK.gross}<b>Spiel leiten</b><span>Laptop an die Box oder ein Handy für alle. Hier wählst du Spiel und Songs.</span></button>
     <a class="wahl" href="/j">${GRAFIK.handy}<b>Mitspielen</b><span>Code vom großen Bildschirm eingeben und los.</span></a>
   </div>`}
+  ${istHost() ? vSongs() : ''}
   ${installHinweis()}
   <div class="box"><b>Design</b><div style="margin-top:8px">${designWahl(gemerktesDesign())}</div></div>
   ${vUpdate()}
@@ -210,7 +283,7 @@ async function updaten() {
   const alt = U.ich?.version;
   U.updateLaeuft = true; U.updateText = ''; U.fehler = ''; render();
   try {
-    await api('/api/update', { method: 'POST', headers: { 'X-Zeitstrahl': 'update' } });
+    await api('/api/update', { method: 'POST', headers: { 'X-Zeitstrahl': 'update' }, frist: 900 });
   } catch (e) {
     U.updateLaeuft = false; U.fehler = e.message; render(); return;
   }
@@ -356,20 +429,12 @@ function vRaumEinstellungen() {
 }
 
 function vEinrichten() {
-  const anzahlKl = KLASSIKER.filter((s) => E.sprachen[s.l]).length;
   const raum = E.art !== 'handy';
-  const decks = istHost() ? U.decks : [];
   return `${zurueck(raum ? 'spiel' : 'wie')}<h1>${esc(ART_NAME[E.art])}</h1>
   ${meldungen()}
   ${vZugang()}
   ${vSpotify()}
-  <div class="box"><label style="margin-top:0">Songs</label>
-  <div class="row"><button data-a="sprache" data-l="en" class="${E.sprachen.en ? 'pri' : ''}">Klassiker International</button><button data-a="sprache" data-l="de" class="${E.sprachen.de ? 'pri' : ''}">Klassiker Deutsch</button></div>
-  <p class="mute small">${anzahlKl} eingebaute Songs von 1957 bis 2024.</p>
-  ${istHost() ? `<button class="full" data-a="klassikerListe">${U.sicher === 'klassiker' ? 'Wirklich? Zeigt alle Titel!' : 'Klassiker korrigieren (Spoiler!)'}</button>` : ''}
-  ${decks.length ? `<div style="margin-top:10px">${decks.map(deckZeile).join('')}</div>` : ''}
-  ${istHost() ? `<button class="full" style="margin-top:10px" data-a="decks" ${angemeldet() ? '' : 'disabled'}>${decks.length ? 'Playlists verwalten' : 'Eigene Playlist laden'}</button>
-  ${angemeldet() ? '' : '<p class="mute small">Für eigene Playlists erst bei Spotify anmelden.</p>'}` : ''}</div>
+  ${vSongs()}
   ${raum ? vRaumEinstellungen() + `<button class="pri full play" data-a="raum" ${istHost() && !U.busy ? '' : 'disabled'}>Raum eröffnen</button>
     <p class="mute small" style="text-align:center">Dieser Bildschirm wird zum Spielbrett, alle anderen treten per QR-Code bei.</p>`
     : `<div class="box"><label style="margin-top:0">Wer spielt mit?</label>
@@ -405,51 +470,65 @@ function regeln() {
   <b>Achtung Spoiler:</b> Läuft die Musik über die Spotify-App, zeigt die den Titel in der Benachrichtigung und auf dem Sperrbildschirm.<br><br>${gegen}</div>`;
 }
 
-// ---------- Playlists verwalten ----------
-function vDecks() {
-  return `<div class="top"><h2>Playlists</h2><button data-a="zurueck">Zurück</button></div>
-  <div class="box"><label for="pl" style="margin-top:0">Playlist-Link</label>
-  <input id="pl" placeholder="https://open.spotify.com/playlist/…" autocomplete="off" inputmode="url">
-  <button class="pri full" style="margin-top:8px" data-a="import" ${U.busy ? 'disabled' : ''}>${U.busy ? 'Lade …' : 'Laden'}</button>
-  <button class="full" style="margin-top:8px" data-a="meine" ${U.busy ? 'disabled' : ''}>Aus meinen Playlists wählen</button>
-  ${U.fehler ? `<p class="fehler">${esc(U.fehler)}</p>` : ''}${U.info ? `<p><b>${esc(U.info)}</b></p>` : ''}
-  ${U.playlists ? `<div class="liste" style="margin-top:12px">${U.playlists.map((p) => `<button data-a="importId" data-id="${esc(p.id)}" style="justify-content:flex-start;text-align:left">${esc(p.name)}${p.anzahl != null ? ` <span class="mute small">· ${p.anzahl}</span>` : ''}</button>`).join('') || '<p class="mute">Keine Playlists gefunden.</p>'}</div>` : ''}
-  <p class="mute small">Spotify lässt neue Apps nur noch eigene Playlists lesen und solche, an denen du mitarbeitest. Für alles andere: in eine eigene Playlist kopieren.</p></div>
-  ${U.decks.map((d) => {
-    const fs = d.fortschritt;
-    return `<div class="box"><b>${esc(d.name)}</b><p class="mute small">${d.anzahl === d.gesamt ? d.anzahl + ' Songs' : `${d.anzahl} von ${d.gesamt} Songs ausgewählt`} · ${d.unsicher} unsicher · ${d.offen} ungeprüft</p>
-    ${pruefAnzeige(fs)}
-    <div class="aktionen">
-      <button data-a="pruefen" data-id="${esc(d.id)}" ${d.offen && !fs?.laeuft ? '' : 'disabled'}>${fs?.laeuft ? '<span class="dreher" aria-hidden="true"></span>Prüfe …' : d.offen ? 'Jahre prüfen' : 'Jahre geprüft ✓'}</button>
-      <button data-a="liste" data-id="${esc(d.id)}">${U.sicher === 'liste' + d.id ? 'Wirklich? Zeigt alle Titel!' : 'Songs auswählen (Spoiler!)'}</button>
-      <button data-a="loeschen" data-id="${esc(d.id)}">${U.sicher === 'weg' + d.id ? 'Wirklich löschen?' : 'Löschen'}</button>
-    </div></div>`;
-  }).join('')}`;
-}
-
+// ---------- Songliste ----------
 // Nur für die Spielleitung vor dem Spiel: Jahre korrigieren, Songs rauswerfen
 const sk = (s) => s.uri || s.k;
+const FILTER = { alle: ['Alle', () => true], unsicher: ['Jahr unsicher', (s) => s.status === 'unsicher' || s.status === 'unbekannt' || s.y == null], aus: ['Abgewählt', (s) => s.aus] };
+
+async function listeAuf(id) {
+  U.sicher = null; U.liste = null; U.bearbeiten = null; U.fehler = ''; U.info = '';
+  U.suche = ''; U.filter = 'alle'; U.zeigen = 100;
+  ansicht = 'liste';
+  history.pushState({ schritt: U.schritt }, '', location.href);
+  render();
+  try {
+    const d = await D.deckMitSongs(id);
+    // Einmal sortieren, damit beim Ändern nichts unter dem Finger wegspringt
+    const rang = { unsicher: 0, unbekannt: 1 };
+    d.songs = (d.songs || []).sort((x, y) => (rang[x.status] ?? 2) - (rang[y.status] ?? 2) || (x.y || 0) - (y.y || 0));
+    if (ansicht === 'liste') U.liste = d;
+  } catch (err) {
+    U.songFehler = err.message;
+    if (ansicht === 'liste') history.back();
+  }
+  render();
+}
+
+function listeZu() {
+  ansicht = 'setup'; U.liste = null; U.bearbeiten = null; U.fehler = '';
+  decksLaden();
+}
+
+function songZeile(s, fest) {
+  const k = esc(sk(s));
+  const auf = U.bearbeiten === sk(s);
+  return `<div class="zeile ${fest ? '' : 'mitwahl'} ${s.status === 'unsicher' ? 'unsicher' : ''} ${s.aus ? 'aus' : ''}">
+    ${fest ? '' : `<input type="checkbox" class="wahlbox" id="aus-${k}" data-f="aus" data-uri="${k}" ${s.aus ? '' : 'checked'} aria-label="Song mitspielen lassen">`}
+    <input type="number" inputmode="numeric" min="1900" max="2099" value="${s.y ?? ''}" id="jahr-${k}" data-f="jahr" data-uri="${k}" aria-label="Jahr">
+    <div><b>${esc(s.t)}</b><span>${esc(s.a)}</span>${fest ? '' : `<br><span>Spotify ${s.sy ?? '?'} · ${s.pq === 'itunes' ? 'iTunes' : 'MusicBrainz'} ${s.mby ?? (s.status ? '–' : 'ungeprüft')}</span>`}${s.status === 'unsicher' ? '<span class="marke">unsicher</span>' : s.status === 'manuell' ? '<span class="marke grau">von Hand</span>' : s.status === 'unbekannt' ? '<span class="marke grau">nicht gefunden</span>' : ''}</div>
+    <div class="knoepfe"><button data-a="textAuf" data-uri="${k}" aria-label="Titel und Interpret ändern" aria-expanded="${auf}">✎</button>
+    ${fest ? '' : `<button data-a="songWeg" data-uri="${k}" aria-label="Song entfernen">×</button>`}</div>
+    ${auf ? `<div class="texte"><label for="bt">Titel</label><input id="bt" maxlength="200" autocomplete="off" value="${esc(s.t)}">
+      <label for="ba">Interpret</label><input id="ba" maxlength="200" autocomplete="off" value="${esc(s.a)}">
+      <p class="mute">Leer lassen holt das Original zurück.</p><button class="pri" data-a="textSpeichern" data-uri="${k}">Speichern</button></div>` : ''}</div>`;
+}
+
 function vListe() {
   const d = U.liste;
-  if (!d) return '<p class="mute">Lade …</p>';
-  const rang = { unsicher: 0, unbekannt: 1 };
-  const songs = d.songs.slice().sort((x, y) => (rang[x.status] ?? 2) - (rang[y.status] ?? 2) || (x.y || 0) - (y.y || 0));
+  if (!d) return '<div class="top"><h2>Songs</h2><button data-a="listeZu">Fertig</button></div><p class="mute"><span class="dreher" aria-hidden="true"></span> Lade …</p>';
   const an = d.songs.filter((s) => !s.aus).length;
   const fest = d.id === 'klassiker';
-  return `<div class="top"><h2>${esc(d.name)}</h2><button data-a="zurueckDecks">Fertig</button></div>
+  const such = U.suche.trim().toLowerCase();
+  const songs = d.songs.filter((s) => FILTER[U.filter][1](s) && (!such || `${s.t} ${s.a} ${s.y}`.toLowerCase().includes(such)));
+  return `<div class="top"><h2>${esc(d.name)}</h2><button data-a="listeZu">Fertig</button></div>
+  <div class="listenkopf"><input id="suche" type="search" placeholder="Titel, Interpret oder Jahr suchen" autocomplete="off" aria-label="Suchen">
+  ${fest ? '' : `<div class="chipwahl">${Object.entries(FILTER).map(([k, [n, f]]) => `<button data-a="filter" data-k="${k}" class="${U.filter === k ? 'pri' : ''}" aria-pressed="${U.filter === k}">${n} (${d.songs.filter(f).length})</button>`).join('')}</div>`}</div>
   ${meldungen()}
-  ${fest ? '<p class="mute small">Jahr antippen und ändern, mit ✎ Titel und Interpret. Gilt für alle künftigen Spiele.</p>' : `<div class="status" style="margin:8px 0"><b>${an} von ${d.songs.length} ausgewählt</b>
-  <div class="row" style="flex:0 1 auto"><button data-a="alleAn" style="min-height:40px;font-size:14px">Alle an</button><button data-a="alleAus" style="min-height:40px;font-size:14px">Alle aus</button></div></div>
-  <p class="mute small">Haken weg: Song spielt in diesem Deck nicht mit. Unsichere Jahre stehen oben, Jahr antippen und ändern, mit ✎ Titel und Interpret. × wirft den Song überall raus. Alles bleibt auch beim nächsten Import gespeichert.</p>`}
-  <div class="liste">${songs.map((s) => `<div class="zeile ${fest ? '' : 'mitwahl'} ${s.status === 'unsicher' ? 'unsicher' : ''} ${s.aus ? 'aus' : ''}">
-    ${fest ? '' : `<input type="checkbox" class="wahlbox" data-f="aus" data-uri="${esc(s.uri)}" ${s.aus ? '' : 'checked'} aria-label="Song mitspielen lassen">`}
-    <input type="number" inputmode="numeric" min="1900" max="2099" value="${s.y ?? ''}" data-f="jahr" data-uri="${esc(sk(s))}" aria-label="Jahr">
-    <div><b>${esc(s.t)}</b><span>${esc(s.a)}</span>${fest ? '' : `<br><span>Spotify ${s.sy ?? '?'} · ${s.pq === 'itunes' ? 'iTunes' : 'MusicBrainz'} ${s.mby ?? (s.status ? '–' : 'ungeprüft')}</span>`}${s.status === 'unsicher' ? '<span class="marke">unsicher</span>' : s.status === 'manuell' ? '<span class="marke grau">von Hand</span>' : s.status === 'unbekannt' ? '<span class="marke grau">nicht gefunden</span>' : ''}</div>
-    <div class="knoepfe"><button data-a="textAuf" data-uri="${esc(sk(s))}" aria-label="Titel und Interpret ändern" aria-expanded="${U.bearbeiten === sk(s)}">✎</button>
-    ${fest ? '' : `<button data-a="songWeg" data-uri="${esc(s.uri)}" aria-label="Song entfernen">×</button>`}</div>
-    ${U.bearbeiten === sk(s) ? `<div class="texte"><label for="bt">Titel</label><input id="bt" maxlength="200" autocomplete="off" value="${esc(s.t)}">
-      <label for="ba">Interpret</label><input id="ba" maxlength="200" autocomplete="off" value="${esc(s.a)}">
-      <p class="mute">Leer lassen holt das Original zurück.</p><button class="pri" data-a="textSpeichern" data-uri="${esc(sk(s))}">Speichern</button></div>` : ''}</div>`).join('')}</div>`;
+  ${fest ? '<p class="mute small">Jahr antippen und ändern, mit ✎ Titel und Interpret. Gilt für alle künftigen Spiele.</p>' : `<div class="status" style="margin:8px 0"><b>${an} von ${d.songs.length} spielen mit</b>
+  <div class="row" style="flex:0 1 auto"><button data-a="alleAn">Alle an</button><button data-a="alleAus">Alle aus</button></div></div>
+  <p class="mute small">Haken weg: spielt hier nicht mit. Jahr antippen und ändern, mit ✎ Titel und Interpret. × wirft den Song überall raus. Bleibt auch beim nächsten Laden gespeichert.</p>`}
+  <div class="liste">${songs.slice(0, U.zeigen).map((s) => songZeile(s, fest)).join('') || '<p class="mute">Keine Songs gefunden.</p>'}</div>
+  ${songs.length > U.zeigen ? `<button class="full" style="margin-top:12px" data-a="mehrZeigen">Mehr zeigen (noch ${songs.length - U.zeigen})</button>` : ''}`;
 }
 
 // ---------- Spiel (Klassik) ----------
@@ -515,23 +594,31 @@ function render() {
   // Der Seitentitel bleibt immer gleich, damit nichts im Tab-Switcher verrät, was läuft
   document.title = 'Zeitstrahl';
   let html;
-  if (ansicht === 'decks') html = vDecks();
-  else if (ansicht === 'liste') html = vListe();
+  if (ansicht === 'liste') html = vListe();
   else if (ansicht === 'spiel' && S) html = ({ verdeckt: vVerdeckt, widerspruch: vWiderspruch, aufgeloest: vAufgeloest, sieg: vSieg })[S.phase]();
   else { ansicht = 'setup'; html = vSetup(); }
   // Fokus und Eingaben überleben das Neuzeichnen (Fortschrittsanzeige tickt im Hintergrund)
   // Unverändert (z. B. Fortschritt im Hintergrund): nicht neu aufbauen, sonst starten die Animationen neu
-  if (html === letztesHtml) return;
+  if (html === letztesHtml) { pruefungFuellen(); return; }
   letztesHtml = html;
   const fokus = document.activeElement?.id;
   const werte = {};
-  for (const id of ['pl', 'cid', 'pw']) { const el = document.getElementById(id); if (el) werte[id] = el.value; }
+  for (const id of ['pl', 'plsuche', 'suche', 'cid', 'pw']) { const el = document.getElementById(id); if (el) werte[id] = el.value; }
+  const aktiv = document.activeElement;
+  if (fokus && aktiv.matches('#app input:not([type=checkbox])')) werte[fokus] = aktiv.value;
+  let marke = null;
+  try { marke = aktiv.selectionStart; } catch { /* Zahlenfelder kennen keine */ }
+  const schluessel = ansicht + U.schritt + (S ? S.phase + S.song : '');
   if (ansicht === 'spiel' && S) szene(app, [S.phase, S.song, S.cur].join('|'));
   else szene(app, ansicht);
-  app.innerHTML = html;
+  zeichnen(app, html, schluessel !== letzterSchluessel);
+  pruefungFuellen();
   for (const [id, v] of Object.entries(werte)) { const el = document.getElementById(id); if (el) el.value = v; }
-  if (fokus) document.getElementById(fokus)?.focus();
-  const schluessel = ansicht + U.schritt + (S ? S.phase + S.song : '');
+  const ziel = fokus && document.getElementById(fokus);
+  if (ziel && ziel !== document.activeElement) {
+    ziel.focus({ preventScroll: true });
+    if (marke != null) try { ziel.setSelectionRange(marke, marke); } catch { /* s. o. */ }
+  }
   if (schluessel !== letzterSchluessel) window.scrollTo(0, 0);
   letzterSchluessel = schluessel;
 }
@@ -562,7 +649,7 @@ async function decksLaden() {
   try { U.decks = await D.ladeDecks(); } catch { /* Anzeige ist nur Komfort */ }
   const ids = new Set(U.decks.map((d) => d.id));
   if (E.decks.some((id) => !ids.has(id))) { E.decks = E.decks.filter((id) => ids.has(id)); sichernSetup(); }
-  if (ansicht === 'setup' || ansicht === 'decks') render();
+  if (ansicht === 'setup') render();
   clearTimeout(deckTimer);
   // Solange MusicBrainz prüft, Fortschritt nachladen
   if (U.decks.some((d) => d.fortschritt?.laeuft)) deckTimer = setTimeout(decksLaden, 2000);
@@ -638,26 +725,39 @@ async function abspielen() {
   U.laeuft = false; render();
 }
 
-async function importieren(eingabe) {
-  U.busy = true; U.fehler = ''; U.info = ''; render();
+async function importieren(eingabe, wer) {
+  if (U.laedt || !eingabe?.trim()) return;
+  U.laedt = wer; U.songFehler = ''; U.songInfo = ''; render();
   try {
     const d = await D.playlistImportieren(eingabe);
     if (!E.decks.includes(d.id)) E.decks.push(d.id);
     sichernSetup();
-    U.info = `„${d.name}“ geladen: ${d.anzahl} Songs${d.uebersprungen ? `, ${d.uebersprungen} übersprungen (lokale Dateien, Podcasts)` : ''}. Ihr könnt schon losspielen, die Jahre werden nebenbei geprüft.`;
-    U.playlists = null;
-  } catch (e) { U.fehler = e.message; }
-  U.busy = false;
+    U.songInfo = `„${d.name}“ geladen: ${d.anzahl} Songs${d.uebersprungen ? `, ${d.uebersprungen} übersprungen (lokale Dateien, Podcasts)` : ''}. Ihr könnt schon losspielen, die Jahre werden nebenbei geprüft.`;
+    const feld = document.getElementById('pl');
+    if (wer === 'link' && feld) feld.value = '';
+  } catch (e) { U.songFehler = e.message; }
+  U.laedt = null;
   await decksLaden();
   render();
+}
+
+async function playlistsHolen() {
+  if (U.playlistsLaden) return;
+  U.playlistsLaden = true; U.songFehler = ''; render();
+  try { U.playlists = await D.meinePlaylists(); } catch (e) { U.songFehler = e.message; }
+  U.playlistsLaden = false; render();
 }
 
 async function auswahl(uri, an) {
   if (!U.liste) return;
   try {
     await api('/api/decks/' + encodeURIComponent(U.liste.id) + '/auswahl', { method: 'POST', body: { schluessel: uri || '', an } });
-    for (const s of U.liste.songs) if (!uri || s.uri === uri) s.aus = !an;
-  } catch (e) { U.fehler = e.message; }
+    for (const s of U.liste?.songs || []) if (!uri || s.uri === uri) s.aus = !an;
+    U.fehler = '';
+  } catch (e) {
+    U.fehler = e.message;
+    letztesHtml = '';
+  }
   render();
 }
 
@@ -675,6 +775,8 @@ async function songAendern(uri, aenderung) {
 app.addEventListener('input', (e) => {
   const t = e.target;
   if (t.dataset.n !== undefined) { E.namen[+t.dataset.n] = t.value; sichernSetup(); }
+  else if (t.id === 'plsuche') { U.plSuche = t.value; render(); }
+  else if (t.id === 'suche') { U.suche = t.value; U.zeigen = 100; render(); }
 });
 
 app.addEventListener('change', (e) => {
@@ -690,8 +792,8 @@ app.addEventListener('change', (e) => {
   else if (t.dataset.f === 'deck') {
     const id = t.dataset.id;
     E.decks = t.checked ? [...new Set([...E.decks, id])] : E.decks.filter((x) => x !== id);
-    sichernSetup();
-  } else if (t.dataset.f === 'aus') {
+    sichernSetup(); render();
+  } else if (t.dataset.f === 'sprache') { E.sprachen[t.dataset.l] = t.checked; sichernSetup(); render(); } else if (t.dataset.f === 'aus') {
     auswahl(t.dataset.uri, t.checked);
   } else if (t.dataset.f === 'jahr') {
     const y = parseInt(t.value, 10);
@@ -701,7 +803,7 @@ app.addEventListener('change', (e) => {
 
 app.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
-  if (e.target.id === 'pl') importieren(e.target.value);
+  if (e.target.id === 'pl') importieren(e.target.value, 'link');
   else if (e.target.id === 'pw') app.querySelector('[data-a="pwlogin"]')?.click();
   else if (e.target.id === 'cid') app.querySelector('[data-a="cid"]')?.click();
 });
@@ -716,7 +818,7 @@ app.addEventListener('click', async (e) => {
   switch (a) {
     // Einrichtung
     case 'anmelden': sp.anmelden(); return;
-    case 'abmelden': await sp.abmelden(); U.geraete = null; U.decks = []; ichLaden(); return;
+    case 'abmelden': await sp.abmelden(); U.geraete = null; U.decks = []; U.playlists = null; U.hinzu = false; ichLaden(); return;
     case 'pwlogin':
       try { await api('/api/login', { method: 'POST', body: { passwort: app.querySelector('#pw')?.value || '' } }); U.fehler = ''; ichLaden(); }
       catch (err) { U.fehler = err.message; render(); }
@@ -751,46 +853,54 @@ app.addEventListener('click', async (e) => {
     case 'schritt': if (b.classList.contains('zurueckknopf') && history.state?.schritt) history.back(); else gehe(b.dataset.k); return;
     case 'raum': raumEroeffnen(); return;
     case 'geraete': U.fehler = ''; geraeteLaden(); return;
-    case 'sprache': E.sprachen[b.dataset.l] = !E.sprachen[b.dataset.l]; sichernSetup(); break;
     case 'add': if (E.namen.length < 10) E.namen.push(''); sichernSetup(); render(); app.querySelectorAll('[data-n]')[E.namen.length - 1]?.focus(); return;
     case 'rm': if (E.namen.length > 1) E.namen.splice(i, 1); else E.namen[0] = ''; sichernSetup(); break;
     case 'start': starten(E.namen); return;
-    case 'decks': U.fehler = ''; U.info = ''; ansicht = 'decks'; decksLaden(); break;
-    case 'zurueck': U.fehler = ''; U.info = ''; U.playlists = null; ansicht = 'setup'; U.schritt = 'einrichten'; break;
-    // Playlists
-    case 'import': importieren(app.querySelector('#pl')?.value); return;
-    case 'importId': importieren(id); return;
-    case 'meine':
-      U.busy = true; U.fehler = ''; render();
-      D.meinePlaylists().then((l) => { U.playlists = l; }, (err) => { U.fehler = err.message; })
-        .finally(() => { U.busy = false; render(); });
+    // Songs und Playlists
+    case 'deckAuf': U.deckAuf = U.deckAuf === id ? null : id; break;
+    case 'hinzu':
+      U.hinzu = !U.hinzu; U.plSuche = ''; U.songInfo = ''; U.songFehler = ''; render();
+      if (U.hinzu && U.playlists == null) playlistsHolen();
       return;
+    case 'import': importieren(app.querySelector('#pl')?.value, 'link'); return;
+    case 'importId': importieren(id, id); return;
+    case 'meine': playlistsHolen(); return;
     case 'pruefen': {
-      U.info = '';
       // Sofort zeigen, dass es losgeht, die Antwort vom Server kommt gleich hinterher
       const dk = U.decks.find((x) => x.id === id);
-      if (dk) { dk.fortschritt = { laeuft: true, fertig: dk.gesamt - dk.offen, gesamt: dk.gesamt }; render(); }
-      try { await D.deckPruefen(id); } catch (err) { U.fehler = err.message; }
+      if (!dk?.offen) { U.songInfo = 'Alle Jahre sind schon geprüft.'; break; }
+      U.songInfo = ''; U.songFehler = '';
+      dk.fortschritt = { laeuft: true, fertig: dk.gesamt - dk.offen, gesamt: dk.gesamt }; render();
+      try { await D.deckPruefen(id); } catch (err) { U.songFehler = err.message; }
       decksLaden(); return;
     }
     case 'liste':
       if (U.sicher !== 'liste' + id) { U.sicher = 'liste' + id; break; }
-      U.sicher = null; U.liste = null; ansicht = 'liste'; render();
-      try { U.liste = await D.deckMitSongs(id); } catch (err) { U.fehler = err.message; ansicht = 'decks'; }
-      break;
+      listeAuf(id); return;
     case 'loeschen':
       if (U.sicher !== 'weg' + id) { U.sicher = 'weg' + id; break; }
-      U.sicher = null; await D.deckLoeschen(id).catch(() => {}); E.decks = E.decks.filter((x) => x !== id); sichernSetup(); decksLaden(); break;
+      U.sicher = null;
+      try {
+        await D.deckLoeschen(id);
+        U.deckAuf = null; U.songInfo = ''; U.songFehler = '';
+        U.decks = U.decks.filter((x) => x.id !== id);
+        E.decks = E.decks.filter((x) => x !== id); sichernSetup();
+      } catch (err) { U.songFehler = err.message; }
+      decksLaden(); break;
     case 'klassikerListe':
       if (U.sicher !== 'klassiker') { U.sicher = 'klassiker'; break; }
-      U.sicher = null; U.liste = null; U.bearbeiten = null; ansicht = 'liste'; render();
-      try { U.liste = await D.deckMitSongs('klassiker'); } catch (err) { U.fehler = err.message; ansicht = 'setup'; }
-      break;
+      listeAuf('klassiker'); return;
+    case 'listeZu': history.back(); return;
+    case 'filter': U.filter = b.dataset.k; U.zeigen = 100; break;
+    case 'mehrZeigen': U.zeigen += 200; break;
     case 'textAuf': U.bearbeiten = U.bearbeiten === b.dataset.uri ? null : b.dataset.uri; break;
     case 'textSpeichern':
       try {
         await D.korrigieren(b.dataset.uri, { titel: document.getElementById('bt').value, interpret: document.getElementById('ba').value });
-        U.liste = await D.deckMitSongs(U.liste.id);
+        const frisch = await D.deckMitSongs(U.liste.id);
+        const s = U.liste.songs.find((x) => sk(x) === b.dataset.uri);
+        const n = frisch.songs.find((x) => sk(x) === b.dataset.uri);
+        if (s && n) Object.assign(s, { t: n.t, a: n.a });
         U.bearbeiten = null; U.fehler = '';
       } catch (err) { U.fehler = err.message; }
       break;
@@ -805,7 +915,6 @@ app.addEventListener('click', async (e) => {
       s.t = k.titel || s.t; s.a = k.interpret || s.a;
       sichernSpiel(); break;
     }
-    case 'zurueckDecks': ansicht = U.liste?.id === 'klassiker' ? 'setup' : 'decks'; U.bearbeiten = null; U.liste = null; decksLaden(); break;
     case 'songWeg': songAendern(b.dataset.uri, { weg: true }); return;
     case 'alleAn': auswahl('', true); return;
     case 'alleAus': auswahl('', false); return;

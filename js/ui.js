@@ -34,8 +34,51 @@ export const karte = (s) => `<div class="c"><div class="yr" style="background:${
 // Animationen laufen nur beim Wechsel der Ansicht, nicht bei jedem Neuzeichnen
 let letzteSzene = null;
 export function szene(el, name) {
-  el.classList.toggle('neu', name !== letzteSzene);
+  const wechsel = name !== letzteSzene;
+  el.classList.toggle('neu', wechsel);
   letzteSzene = name;
+  return wechsel;
+}
+
+// Neues HTML einsetzen. Innerhalb einer Szene ändert sich nur, was wirklich anders ist,
+// sonst springt die Platte bei jeder Nachricht vom Server auf Anfang und Taps gehen verloren.
+export function zeichnen(el, html, wechsel) {
+  if (wechsel) { el.innerHTML = html; return; }
+  const t = document.createElement('template');
+  t.innerHTML = html;
+  kinderAngleichen(el, t.content);
+}
+
+const verwandt = (a, b) => a.nodeName === b.nodeName && (a.id || '') === (b.id || '') && (a.classList?.[0] || '') === (b.classList?.[0] || '');
+
+function kinderAngleichen(alt, neu) {
+  let a = alt.firstChild;
+  const rest = [...neu.childNodes];
+  while (rest.length) {
+    const n = rest.shift();
+    if (a && !verwandt(a, n) && !rest.some((x) => x.nodeType === 1 && verwandt(a, x))) {
+      let b = a;
+      while (b && !(b.nodeType === 1 && verwandt(b, n))) b = b.nextSibling;
+      while (b && a !== b) { const weg = a; a = a.nextSibling; weg.remove(); }
+    }
+    if (a && verwandt(a, n)) { angleichen(a, n); a = a.nextSibling; }
+    else alt.insertBefore(n, a);
+  }
+  while (a) { const weg = a; a = a.nextSibling; weg.remove(); }
+}
+
+function angleichen(a, n) {
+  if (a.nodeType !== 1) { if (a.nodeValue !== n.nodeValue) a.nodeValue = n.nodeValue; return; }
+  if (a.isEqualNode(n)) { if (a.type === 'checkbox') a.checked = n.checked; return; }
+  const wert = a.getAttribute('value');
+  for (const { name } of [...a.attributes]) if (!n.hasAttribute(name) && name !== 'open') a.removeAttribute(name);
+  for (const { name, value } of n.attributes) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+  if (a.type === 'checkbox') a.checked = n.checked;
+  else if (a.nodeName === 'INPUT' && n.getAttribute('value') !== wert) a.value = n.value;
+  // Wird erst nach dem Zeichnen gefüllt
+  if (a.matches('[data-pruefung],[data-deckinfo]')) return;
+  kinderAngleichen(a, n);
+  if (a.nodeName === 'SELECT' && a !== document.activeElement && a.value !== n.value) a.value = n.value;
 }
 
 export const korrekturForm = (s) => `<details class="box small korrektur" style="margin-top:14px"><summary>Song stimmt nicht?</summary>
@@ -55,18 +98,23 @@ export const cover = (pfad) => (pfad ? `<img class="cover" src="${esc(pfad)}" al
 // Ohne Bild lieber gar nichts zeigen als ein kaputtes Symbol
 document.addEventListener('error', (e) => { if (e.target.classList?.contains('cover')) e.target.remove(); }, true);
 
-export async function api(pfad, { method = 'GET', body, headers = {} } = {}) {
+// Ohne Frist bliebe die Seite hängen, wenn das WLAN mittendrin weg ist
+export async function api(pfad, { method = 'GET', body, headers = {}, frist = 45 } = {}) {
   let res;
+  const abbruch = new AbortController();
+  const uhr = setTimeout(() => abbruch.abort(), frist * 1000);
   try {
     res = await fetch(pfad, {
-      method, credentials: 'same-origin',
+      method, credentials: 'same-origin', signal: abbruch.signal,
       headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
       body: body ? JSON.stringify(body) : undefined
     });
   } catch {
-    throw Object.assign(new Error('Keine Verbindung zum Server.'), { status: 0 });
+    clearTimeout(uhr);
+    throw Object.assign(new Error(abbruch.signal.aborted ? 'Das dauert zu lange. Nochmal versuchen.' : 'Keine Verbindung zum Server.'), { status: 0 });
   }
   const d = await res.json().catch(() => null);
+  clearTimeout(uhr);
   if (!res.ok) throw Object.assign(new Error(d?.fehler || 'Das hat nicht geklappt.'), { status: res.status });
   return d;
 }

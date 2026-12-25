@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -28,10 +29,8 @@ type Dienst struct {
 	mbLetzte time.Time
 	mbMu     sync.Mutex
 	mbAus    time.Time // nach einer Überlastung so lange gar nicht erst fragen
-	queue    chan deckRef
 	fMu      sync.Mutex
-	fortschr map[deckRef]*Fortschritt
-	mbPause  time.Time // bis dahin wartet die Prüfung auf MusicBrainz (für die Anzeige)
+	laeufe   map[deckRef]*lauf
 	itMu     sync.Mutex
 	itLetzte time.Time
 	covMu    sync.Mutex
@@ -39,6 +38,13 @@ type Dienst struct {
 }
 
 type deckRef struct{ host, id string }
+
+// lauf ist die Jahresprüfung eines Decks
+type lauf struct {
+	Fortschritt
+	warteBis time.Time
+	wecken   chan struct{}
+}
 
 type Fortschritt struct {
 	Fertig int    `json:"fertig"`
@@ -56,8 +62,7 @@ func (e *ImportFehler) Error() string { return e.Text }
 
 func NeuerDienst(st *store.Store, sp *spotify.Client, klassiker []modell.Song, userAgent string) *Dienst {
 	d := &Dienst{Store: st, Spotify: sp, Klassiker: klassiker, UserAgent: userAgent,
-		http: &http.Client{Timeout: 20 * time.Second}, queue: make(chan deckRef, 256), fortschr: map[deckRef]*Fortschritt{}}
-	go d.arbeiter()
+		http: &http.Client{Timeout: 20 * time.Second}, laeufe: map[deckRef]*lauf{}}
 	return d
 }
 
@@ -307,40 +312,59 @@ func (d *Dienst) SongAendern(host, schluessel string, jahr *int, weg bool) error
 		return err
 	}
 	for _, dk := range decks {
-		geaendert := false
-		neu := dk.Songs[:0]
-		for _, s := range dk.Songs {
-			if s.Schluessel() == schluessel {
-				geaendert = true
-				if weg {
-					continue
-				}
-				if jahr != nil {
-					s.Y, s.Status = jahr, "manuell"
-				}
-			}
-			neu = append(neu, s)
+		if !slices.ContainsFunc(dk.Songs, func(s modell.Song) bool { return s.Schluessel() == schluessel }) {
+			continue
 		}
-		if geaendert {
-			dk.Songs = neu
-			d.Store.DeckSpeichern(dk)
+		if _, err := d.Store.DeckSongsAendern(host, dk.ID, func(songs []modell.Song) []modell.Song {
+			neu := songs[:0]
+			for _, s := range songs {
+				if s.Schluessel() == schluessel {
+					if weg {
+						continue
+					}
+					if jahr != nil {
+						s.Y, s.Status = jahr, "manuell"
+					}
+				}
+				neu = append(neu, s)
+			}
+			return neu
+		}); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
+var ErrDeckFehlt = errors.New("Deck nicht gefunden")
+
 // Auswahl: einzelne Songs eines Decks an- oder abwählen. Leerer Schlüssel = alle.
 func (d *Dienst) Auswahl(host, id, schluessel string, an bool) error {
-	dk, ok := d.Store.Deck(host, id)
-	if !ok {
-		return errors.New("Deck nicht gefunden")
-	}
-	for i := range dk.Songs {
-		if schluessel == "" || dk.Songs[i].Schluessel() == schluessel {
-			dk.Songs[i].Aus = !an
+	ok, err := d.Store.DeckSongsAendern(host, id, func(songs []modell.Song) []modell.Song {
+		for i := range songs {
+			if schluessel == "" || songs[i].Schluessel() == schluessel {
+				songs[i].Aus = !an
+			}
 		}
+		return songs
+	})
+	if err == nil && !ok {
+		return ErrDeckFehlt
 	}
-	return d.Store.DeckSpeichern(dk)
+	return err
+}
+
+// DeckLoeschen beendet auch eine laufende Prüfung
+func (d *Dienst) DeckLoeschen(host, id string) error {
+	if err := d.Store.DeckLoeschen(host, id); err != nil {
+		return err
+	}
+	d.fMu.Lock()
+	defer d.fMu.Unlock()
+	if l := d.laeufe[deckRef{host, id}]; l != nil && l.Laeuft {
+		l.anstossen()
+	}
+	return nil
 }
 
 // SpielSongs: Klassiker (nach Sprache) + gewählte Decks, Korrekturen angewendet, ohne Doppelte und ohne Jahr
@@ -428,7 +452,7 @@ func (d *Dienst) URIFuer(ctx context.Context, host string, s modell.Song) (strin
 	return "", &spotify.Fehler{Status: 404, Reason: "NOT_FOUND", Text: "Song nicht gefunden"}
 }
 
-// ---------- MusicBrainz-Warteschlange ----------
+// ---------- Jahresprüfung ----------
 
 var mbAbstand = 1100 * time.Millisecond
 
@@ -535,45 +559,41 @@ func (d *Dienst) MBJahr(s modell.Song) (*int, error) {
 	return y, nil
 }
 
+func (l *lauf) anstossen() {
+	select {
+	case l.wecken <- struct{}{}:
+	default:
+	}
+}
+
+// Pruefen startet die Jahresprüfung. Jedes Deck läuft für sich, damit eins, das auf MusicBrainz wartet,
+// die anderen nicht aufhält. Läuft sie schon, sucht sie gleich weiter und nimmt neue Songs mit.
 func (d *Dienst) Pruefen(host, id string) {
 	ref := deckRef{host, id}
 	d.fMu.Lock()
-	if f := d.fortschr[ref]; f != nil && f.Laeuft {
-		d.fMu.Unlock()
+	defer d.fMu.Unlock()
+	if l := d.laeufe[ref]; l != nil && l.Laeuft {
+		l.anstossen()
 		return
 	}
-	f := &Fortschritt{Laeuft: true}
-	// Zahlen gleich mitgeben, sonst zeigt die Oberfläche bis zum Start „0 von 0“
-	if dk, ok := d.Store.Deck(host, id); ok {
-		f.Gesamt = len(dk.Songs)
-		for _, s := range dk.Songs {
-			if s.Status != "" {
-				f.Fertig++
-			}
-		}
-	}
-	d.fortschr[ref] = f
-	d.fMu.Unlock()
-	select {
-	case d.queue <- ref:
-	default:
-		d.fMu.Lock()
-		d.fortschr[ref] = &Fortschritt{Fehler: "Warteschlange voll, gleich nochmal"}
-		d.fMu.Unlock()
-	}
+	l := &lauf{wecken: make(chan struct{}, 1)}
+	l.Laeuft = true
+	d.laeufe[ref] = l
+	go d.deckAbarbeiten(ref, l)
 }
 
 func (d *Dienst) Fortschritt(host, id string) *Fortschritt {
 	d.fMu.Lock()
 	defer d.fMu.Unlock()
-	if f := d.fortschr[deckRef{host, id}]; f != nil {
-		c := *f
-		if w := time.Until(d.mbPause); c.Laeuft && w > 0 {
-			c.WarteSek = int(w.Seconds()) + 1
-		}
-		return &c
+	l := d.laeufe[deckRef{host, id}]
+	if l == nil {
+		return nil
 	}
-	return nil
+	f := l.Fortschritt
+	if w := time.Until(l.warteBis); f.Laeuft && w > 0 {
+		f.WarteSek = int(w.Seconds()) + 1
+	}
+	return &f
 }
 
 // Nach einem Neustart: alle Decks mit ungeprüften Songs wieder einreihen
@@ -589,26 +609,27 @@ func (d *Dienst) OffeneEinreihen() {
 	}
 }
 
-func (d *Dienst) pauseBis(t time.Time) {
+func (d *Dienst) melden(l *lauf, f Fortschritt, warteBis time.Time) {
 	d.fMu.Lock()
-	d.mbPause = t
+	l.Fortschritt, l.warteBis = f, warteBis
 	d.fMu.Unlock()
 }
 
-func (d *Dienst) setze(ref deckRef, f Fortschritt) {
+// beenden meldet false, wenn die Prüfung inzwischen nochmal angestoßen wurde
+func (d *Dienst) beenden(l *lauf, f Fortschritt) bool {
 	d.fMu.Lock()
-	d.fortschr[ref] = &f
-	d.fMu.Unlock()
+	defer d.fMu.Unlock()
+	select {
+	case <-l.wecken:
+		return false
+	default:
+		l.Fortschritt, l.warteBis = f, time.Time{}
+		return true
+	}
 }
 
 // Songs, die weder MusicBrainz noch iTunes liefert, kommen ans Ende und werden nach diesen Pausen nochmal versucht
 var mbRunden = []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute}
-
-func (d *Dienst) arbeiter() {
-	for ref := range d.queue {
-		d.deckAbarbeiten(ref)
-	}
-}
 
 // jahrSuchen: erst MusicBrainz, wenn das ausfällt iTunes. Fehler heißt: später nochmal.
 func (d *Dienst) jahrSuchen(s modell.Song) (*int, string, error) {
@@ -625,66 +646,101 @@ func (d *Dienst) jahrSuchen(s modell.Song) (*int, string, error) {
 	return nil, "", err
 }
 
-func (d *Dienst) deckAbarbeiten(ref deckRef) {
-	dk, ok := d.Store.Deck(ref.host, ref.id)
-	if !ok {
-		d.setze(ref, Fortschritt{})
-		return
-	}
-	var offen []modell.Song
-	for _, s := range dk.Songs {
-		if s.Status == "" {
-			offen = append(offen, s)
+type ergebnis struct {
+	jahr   *int
+	quelle string
+}
+
+func (d *Dienst) deckAbarbeiten(ref deckRef, l *lauf) {
+	runde := 0
+	ohne := map[string]bool{} // in dieser Runde ohne Antwort geblieben
+	var letzter error
+	for {
+		dk, ok := d.Store.Deck(ref.host, ref.id)
+		if !ok {
+			if d.beenden(l, Fortschritt{}) {
+				return
+			}
+			continue
 		}
-	}
-	gesamt := len(dk.Songs)
-	fertig := gesamt - len(offen)
-	d.setze(ref, Fortschritt{Fertig: fertig, Gesamt: gesamt, Laeuft: true})
-	for runde := 0; ; runde++ {
-		var nochmal []modell.Song
-		var letzter error
+		var offen []modell.Song
+		alleOffen := 0
+		for _, s := range dk.Songs {
+			if s.Status == "" {
+				alleOffen++
+				if !ohne[s.URI] {
+					offen = append(offen, s)
+				}
+			}
+		}
+		f := Fortschritt{Fertig: len(dk.Songs) - alleOffen, Gesamt: len(dk.Songs)}
+		switch {
+		case alleOffen == 0:
+			if d.beenden(l, f) {
+				return
+			}
+			continue
+		case len(offen) == 0 && runde == len(mbRunden):
+			f.Fehler = "MusicBrainz antwortet gerade nicht. Später nochmal „Jahre prüfen“."
+			if d.beenden(l, f) {
+				log.Printf("MusicBrainz: %v, %d Songs bleiben offen", letzter, alleOffen)
+				return
+			}
+			clear(ohne)
+			continue
+		case len(offen) == 0:
+			log.Printf("MusicBrainz: %v, %d Songs nochmal in %s", letzter, alleOffen, mbRunden[runde])
+			f.Laeuft = true
+			d.melden(l, f, time.Now().Add(mbRunden[runde]))
+			select {
+			case <-time.After(mbRunden[runde]):
+			case <-l.wecken:
+			}
+			runde++
+			clear(ohne)
+			continue
+		}
+
+		// Gesammelt speichern: bei großen Decks ist jedes Schreiben teuer
+		neu := map[string]ergebnis{}
+		gespeichert := time.Now()
+		f.Laeuft = true
+		d.melden(l, f, time.Time{})
 		for _, s := range offen {
 			y, quelle, err := d.jahrSuchen(s)
 			if err != nil {
-				nochmal, letzter = append(nochmal, s), err
-				continue
+				ohne[s.URI], letzter = true, err
+			} else {
+				neu[s.URI] = ergebnis{y, quelle}
+				f.Fertig++
+				d.melden(l, f, time.Time{})
 			}
-			if !d.jahrEintragen(ref, s.URI, y, quelle) {
-				d.setze(ref, Fortschritt{})
-				return
+			if time.Since(gespeichert) > time.Second {
+				if ok, err := d.jahreEintragen(ref, neu); !ok || err != nil {
+					break
+				}
+				clear(neu)
+				gespeichert = time.Now()
 			}
-			fertig++
-			d.setze(ref, Fortschritt{Fertig: fertig, Gesamt: gesamt, Laeuft: true})
 		}
-		if len(nochmal) == 0 {
-			d.setze(ref, Fortschritt{Fertig: fertig, Gesamt: gesamt})
+		if _, err := d.jahreEintragen(ref, neu); err != nil {
+			log.Printf("Jahre speichern: %v", err)
+			d.melden(l, Fortschritt{Fertig: f.Fertig, Gesamt: f.Gesamt, Fehler: "Die Jahre lassen sich nicht speichern."}, time.Time{})
 			return
 		}
-		if runde == len(mbRunden) {
-			log.Printf("MusicBrainz: %v, %d Songs bleiben offen", letzter, len(nochmal))
-			d.setze(ref, Fortschritt{Fertig: fertig, Gesamt: gesamt, Fehler: "MusicBrainz antwortet gerade nicht. Später nochmal „Jahre prüfen“."})
-			return
-		}
-		offen = nochmal
-		log.Printf("MusicBrainz: %v, %d Songs nochmal in %s", letzter, len(offen), mbRunden[runde])
-		d.setze(ref, Fortschritt{Fertig: fertig, Gesamt: gesamt, Laeuft: true, Fehler: "MusicBrainz ist gerade überlastet. Ich warte kurz und mache dann von allein weiter."})
-		d.pauseBis(time.Now().Add(mbRunden[runde]))
-		time.Sleep(mbRunden[runde])
 	}
 }
 
-// jahrEintragen lädt das Deck frisch, falls inzwischen korrigiert wurde. false: Deck gelöscht.
-func (d *Dienst) jahrEintragen(ref deckRef, uri string, y *int, quelle string) bool {
-	dk, ok := d.Store.Deck(ref.host, ref.id)
-	if !ok {
-		return false
-	}
-	for k := range dk.Songs {
-		if s := &dk.Songs[k]; s.URI == uri && s.Status == "" {
-			s.MBY, s.PQ = y, quelle
-			s.Y, s.Status = Entscheide(s.SY, y)
+// jahreEintragen lässt Songs in Ruhe, die inzwischen von Hand korrigiert wurden. false: Deck gelöscht.
+func (d *Dienst) jahreEintragen(ref deckRef, neu map[string]ergebnis) (bool, error) {
+	return d.Store.DeckSongsAendern(ref.host, ref.id, func(songs []modell.Song) []modell.Song {
+		for i := range songs {
+			s := &songs[i]
+			if e, ok := neu[s.URI]; ok && s.Status == "" {
+				s.MBY, s.PQ = e.jahr, e.quelle
+				s.Y, s.Status = Entscheide(s.SY, e.jahr)
+			}
 		}
-	}
-	d.Store.DeckSpeichern(dk)
-	return true
+		return songs
+	})
 }

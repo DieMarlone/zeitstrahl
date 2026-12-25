@@ -2,7 +2,7 @@
 // Zeigt den laufenden Song erst nach dem Auflösen. Die URI kommt nur hierher und wird nie angezeigt.
 import * as pl from './player.js';
 import {
-  cover, szene, korrekturForm, korrekturWerte,
+  cover, szene, zeichnen, korrekturForm, korrekturWerte,
   esc, lesen, schreiben, mehrzahl, farbe, vinyl, icoPlay, icoPause, icoVorn, karte, api, verbinden, wachHalten,
   fristAb, sekundenBis, MODUS_NAME, tokenPunkte, spielerFarbe, designSetzen, designWahl
 } from './ui.js';
@@ -405,8 +405,8 @@ function render() {
   if (hinweis) html = `<div class="toast">${esc(hinweis)}</div>` + html;
   const korr = ['korr', 'korrT', 'korrA'].map((id) => [id, document.getElementById(id)?.value]);
   const offen = document.querySelector('details.korrektur')?.open;
-  szene(app, Z && !zu ? [Z.phase, Z.runde?.nr, Z.klassik?.schritt, Z.klassik?.aktiv].join('|') : 'start');
-  app.innerHTML = html;
+  const wechsel = szene(app, Z && !zu ? [Z.phase, Z.runde?.nr, Z.klassik?.schritt, Z.klassik?.aktiv].join('|') : 'start');
+  zeichnen(app, html, wechsel);
   for (const [id, wert] of korr) { const el = document.getElementById(id); if (el && wert != null) el.value = wert; }
   if (offen && document.querySelector('details.korrektur')) document.querySelector('details.korrektur').open = true;
 }

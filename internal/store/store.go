@@ -233,13 +233,28 @@ func (s *Store) Decks(host string) ([]*modell.Deck, error) {
 }
 
 func (s *Store) Deck(host, id string) (*modell.Deck, bool) {
-	ds, _ := s.Decks(host)
-	for _, d := range ds {
-		if d.ID == id {
-			return d, true
-		}
+	d := &modell.Deck{}
+	var songs string
+	if s.db.QueryRow(`SELECT host,id,name,quelle,songs,importiert FROM decks WHERE host=? AND id=?`, host, id).
+		Scan(&d.Host, &d.ID, &d.Name, &d.Quelle, &songs, &d.Importiert) != nil {
+		return nil, false
 	}
-	return nil, false
+	json.Unmarshal([]byte(songs), &d.Songs)
+	return d, true
+}
+
+// DeckSongsAendern liest und schreibt in einem Zug, damit sich Jahresprüfung und Spielleitung
+// nichts gegenseitig überschreiben. false: Deck gibt es nicht (mehr).
+func (s *Store) DeckSongsAendern(host, id string, f func([]modell.Song) []modell.Song) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, ok := s.Deck(host, id)
+	if !ok {
+		return false, nil
+	}
+	b, _ := json.Marshal(f(d.Songs))
+	_, err := s.db.Exec(`UPDATE decks SET songs=? WHERE host=? AND id=?`, string(b), host, id)
+	return true, err
 }
 
 // Alle Decks, deren Songs noch ungeprüft sind (für die MusicBrainz-Warteschlange nach einem Neustart)
@@ -264,6 +279,8 @@ func (s *Store) AlleDecks() ([]*modell.Deck, error) {
 }
 
 func (s *Store) DeckLoeschen(host, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	_, err := s.db.Exec(`DELETE FROM decks WHERE host=? AND id=?`, host, id)
 	return err
 }
